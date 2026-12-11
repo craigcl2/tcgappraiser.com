@@ -1,6 +1,6 @@
 """Build the sample checklist people can try the site with.
 
-    python tools/make_sample.py [--cards 11000] [--seed 7]
+    python tools/make_sample.py [--cards 12000] [--seed 7]
 
 The cards come from the public catalog in the site database, not from anyone's collection. A card
 is more likely to be picked the cheaper it is, so the total looks like a real collection and not
@@ -25,7 +25,7 @@ OUT = ROOT / "web" / "sample" / "sample-checklist.xlsx"
 HEADER = ["Name", "Set Name", "Number", "Type", "HP", "Stage", "Rarity", "Have"]
 SKIP_RARITY = {"Code Card"}                       # online-game codes, not cards
 SKIP_SETS = {"Miscellaneous Cards & Products"}    # a catch-all, not a set
-HIGHLIGHTS = 30                                   # valuable cards added on purpose
+HIGHLIGHTS = 120                                  # valuable cards added on purpose
 FIFTH = 5                                         # every fifth card is owned twice
 
 
@@ -37,7 +37,7 @@ def tab_name(set_name: str) -> str | None:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--cards", type=int, default=11000)
+    ap.add_argument("--cards", type=int, default=12000)
     ap.add_argument("--seed", type=int, default=7)
     a = ap.parse_args()
 
