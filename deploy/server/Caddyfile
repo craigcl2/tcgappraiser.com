@@ -16,3 +16,8 @@ __DOMAIN__ {
 www.__DOMAIN__ {
     redir https://__DOMAIN__{uri} permanent
 }
+
+# The other spelling of the name sends visitors to the main address.
+tcgappraise.com, www.tcgappraise.com {
+    redir https://__DOMAIN__{uri} permanent
+}

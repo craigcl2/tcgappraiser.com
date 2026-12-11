@@ -30,3 +30,7 @@ dist/
 # Local site database, and the settings file for the server (holds passwords)
 data/pg/
 data/server.env
+
+# Private keys never belong in the repo
+*.pem
+*.ppk
