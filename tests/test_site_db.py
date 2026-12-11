@@ -1,27 +1,8 @@
 """The price copy and the site database's permissions, on a throwaway server with made-up cards."""
-import socket
-import subprocess
-
 import psycopg
 import pytest
 
 from tools import site_db
-
-
-@pytest.fixture(scope="module")
-def server(tmp_path_factory):
-    base = tmp_path_factory.mktemp("pg")
-    data = base / "data"
-    initdb, pg_ctl = site_db._binary("initdb"), site_db._binary("pg_ctl")
-    site_db._run([initdb, "-D", str(data), "-U", "postgres", "-A", "trust", "-E", "UTF8", "--no-sync"])
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    site_db._run([pg_ctl, "-D", str(data), "-o", f"-p {port} -h 127.0.0.1", "-l", str(base / "log"), "-w", "start"])
-    try:
-        yield f"postgresql://postgres@127.0.0.1:{port}"
-    finally:
-        subprocess.run([pg_ctl, "-D", str(data), "-m", "immediate", "stop"], capture_output=True)
 
 
 @pytest.fixture(scope="module")

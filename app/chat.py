@@ -1,0 +1,97 @@
+"""Chat about one visitor's saved cards.
+
+The conversation lives here on the server; the browser sends only the new question, so it can't
+invent earlier answers or tool results. It is held in memory and ends when the server restarts.
+"""
+import logging
+import os
+import threading
+from collections import OrderedDict
+
+from collection_agent import DEFAULT_MODEL, Scope, ToolContext, run_agent
+from collection_agent.tools.catalog import Catalog
+from collection_agent.tools.db import connect
+
+log = logging.getLogger("chat")
+
+MAX_QUESTION = 500            # characters
+KEEP_EXCHANGES = 6            # earlier question/answer rounds the model still sees ...
+KEEP_CHARS = 16000            # ... as long as they fit the model's context
+MAX_CONVERSATIONS = 200
+EXAMPLES = ["What is my collection worth?", "What are my 5 most expensive cards?",
+            "What would it cost to finish Jungle?", "How much is Base Set Charizard?"]
+UNAVAILABLE = "The model isn't available right now."
+
+# Spreadsheet contents stay out of the logs unless asked for while debugging.
+os.environ.setdefault("AGENT_LOG_CONTENT", "0")
+
+
+class Conversation:
+    def __init__(self):
+        self.history: list = []
+        self.amounts: set = set()
+        self.shown: list[dict] = []      # {role, text} for redrawing the page
+        self.lock = threading.Lock()     # one question at a time
+
+
+class Conversations:
+    def __init__(self):
+        self._all: OrderedDict[str, Conversation] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, user_id: str) -> Conversation:
+        with self._lock:
+            found = self._all.pop(user_id, None) or Conversation()
+            self._all[user_id] = found
+            while len(self._all) > MAX_CONVERSATIONS:
+                self._all.popitem(last=False)
+            return found
+
+    def clear(self, user_id: str) -> None:
+        with self._lock:
+            self._all.pop(user_id, None)
+
+
+conversations = Conversations()
+_catalog: tuple[tuple, Catalog] | None = None      # (database, price date) -> card names
+
+
+def model() -> str:
+    return os.environ.get("SITE_CHAT_MODEL") or DEFAULT_MODEL
+
+
+def trim(history: list) -> list:
+    """The system prompt plus the latest whole exchanges."""
+    starts = [i for i, m in enumerate(history) if m["role"] == "user"][-KEEP_EXCHANGES:]
+    while len(starts) > 1 and sum(len(str(m)) for m in history[starts[0]:]) > KEEP_CHARS:
+        starts.pop(0)
+    return history[:1] + history[starts[0]:] if starts else history[:1]
+
+
+def _context(url: str, user_id: str, price_date: str) -> ToolContext:
+    global _catalog
+    conn = connect(url)
+    key = (url, price_date)
+    if not _catalog or _catalog[0] != key:
+        _catalog = (key, Catalog.from_connection(conn))
+    return ToolContext(conn, _catalog[1], Scope.for_user(user_id))
+
+
+class ModelUnavailable(Exception):
+    pass
+
+
+def ask(url: str, user_id: str, price_date: str, talk: Conversation, question: str) -> str:
+    """Answer one question. The caller holds talk.lock."""
+    ctx = _context(url, user_id, price_date)
+    try:
+        result = run_agent(ctx, question, model=model(), history=trim(talk.history) if talk.history else None,
+                           known_amounts=talk.amounts)
+    finally:
+        ctx.conn.close()
+    if result["stopped"] == "model_error":
+        log.warning("model call failed: %s", result["answer"][:300])
+        raise ModelUnavailable(UNAVAILABLE)
+    talk.history, talk.amounts = result["messages"], result["amounts"]
+    talk.shown += [{"role": "you", "text": question}, {"role": "agent", "text": result["answer"]}]
+    return result["answer"]

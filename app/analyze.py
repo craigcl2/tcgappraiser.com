@@ -1,82 +1,64 @@
-"""Turn an uploaded checklist into the numbers the results page shows."""
-
-import gzip
-import json
-from collections import Counter, defaultdict
-from pathlib import Path
+"""Match an uploaded checklist workbook against the newest prices in the site database."""
+import io
+import threading
+import zipfile
+from collections import defaultdict
 
 from . import matcher as mt
 
-SNAPSHOT = mt.DATA_DIR / "snapshot.json.gz"
-TOP_N = 10
+MAX_ENTRIES = 5_000               # a real checklist has about 1,200
+MAX_UNZIPPED = 200 * 1024 * 1024  # and unzips to about 25 MB
+MAX_ROWS = 50_000
 
 
 class Prices:
-    """The price snapshot, loaded once and shared by every request."""
+    """The catalog and newest prices, loaded from the database and reused until a newer day arrives."""
 
-    def __init__(self, path=SNAPSHOT):
-        with gzip.open(path, "rt", encoding="utf-8") as f:
-            snap = json.load(f)
-        self.price_date = snap["price_date"]
-        groups = snap["groups"]
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._loaded = None      # (price_date, TcgData, printing ids)
+
+    def get(self, conn) -> tuple[mt.TcgData, dict]:
+        day = conn.execute("select max(price_date) from tcgplayer.import_runs where status = 'succeeded'").fetchone()[0]
+        with self._lock:
+            if self._loaded is None or self._loaded[0] != day:
+                self._loaded = (day, *self._load(conn, day))
+            return self._loaded[1], self._loaded[2]
+
+    @staticmethod
+    def _load(conn, day):
+        groups = [{"groupId": g, "name": n, "generation": gen} for g, n, gen in conn.execute(
+            "select set_id, name, generation from tcgplayer.sets order by sort_order, set_id")]
         by_group = defaultdict(list)
-        for p in snap["products"]:
-            by_group[p["groupId"]].append(p)
-        rows = [{"productId": r[0], "subTypeName": r[1],
-                 **dict(zip(mt.PRICE_FIELDS, r[2:]))} for r in snap["prices"]]
-        self.tcg = mt.TcgData(groups, by_group, rows)
-        self.overrides = mt.load_overrides()
+        for pid, gid, name, number, url in conn.execute(
+                "select product_id, set_id, name, number, url from tcgplayer.cards order by product_id"):
+            by_group[gid].append({"productId": pid, "name": name, "number": number, "url": url})
+        printing_ids = dict(conn.execute("select name, printing_id from tcgplayer.printings").fetchall())
+        rows = []
+        for r in conn.execute(
+                "select p.product_id, pr.name, p.market_price, p.low_price, p.mid_price, p.high_price, "
+                "p.direct_low_price from tcgplayer.prices p join tcgplayer.printings pr using (printing_id) "
+                "where p.price_date = %s order by p.product_id, pr.display_order, pr.printing_id", (day,)):
+            prices = [None if v is None else float(v) for v in r[2:]]
+            rows.append({"productId": r[0], "subTypeName": r[1], **dict(zip(mt.PRICE_FIELDS, prices))})
+        return mt.TcgData(groups, by_group, rows), printing_ids
 
 
-def analyze(prices, file):
-    """Match a checklist workbook (path or file object) and summarise it."""
+def check_workbook(data: bytes) -> None:
+    """Refuse anything that isn't a reasonably sized Excel file, before parsing it."""
+    try:
+        entries = zipfile.ZipFile(io.BytesIO(data)).infolist()
+    except zipfile.BadZipFile:
+        raise ValueError("Please upload an Excel checklist (.xlsm or .xlsx).")
+    if len(entries) > MAX_ENTRIES or sum(e.file_size for e in entries) > MAX_UNZIPPED:
+        raise ValueError("That workbook is too large to be a checklist.")
+
+
+def match(tcg: mt.TcgData, file) -> list:
+    """Read a checklist (a path or file object; macros are never run) and match its cards."""
     cards, tab_order, _variants, _version = mt.read_checklist(file)
     if not cards:
         raise ValueError("No card tabs found – is this a MasterEmerald Pokémon TCG checklist?")
-    tcg = prices.tcg
-    mapping = mt.load_mapping(tcg, tab_order)
-    matches = mt.match_cards(cards, tcg, mapping, prices.overrides)
-
-    def generation(tab):
-        gids = mapping.get(tab, ([], True))[0]
-        return tcg.groups[gids[0]]["generation"] if gids else 0
-
-    owned = [m for m in matches if m.quantity]
-    cards_by_gen, value_by_gen = Counter(), Counter()
-    for m in owned:
-        gen = generation(m.card.tab)
-        cards_by_gen[gen] += m.quantity
-        if m.confidence in mt.CONFIDENT:
-            value_by_gen[gen] += mt._value(m)
-
-    priced = [m for m in owned if m.confidence in mt.CONFIDENT and m.price.get("marketPrice")]
-    priced.sort(key=lambda m: -mt._value(m))
-    top = [{
-        "name": m.card.name,
-        "set": tcg.groups[m.product["_group"]]["name"],
-        "number": m.product.get("number"),
-        "variant": m.variant,
-        "printing": m.printing,
-        "quantity": m.quantity,
-        "price": m.price["marketPrice"],
-        "value": mt._value(m),
-        "url": m.product.get("url"),
-    } for m in priced[:TOP_N]]
-
-    gens = sorted(set(cards_by_gen) | set(value_by_gen), key=lambda g: (g == 0, g))
-    conf = Counter(m.confidence for m in owned)
-    return {
-        "price_date": prices.price_date,
-        "total_value": round(sum(value_by_gen.values()), 2),
-        "cards_owned": sum(m.quantity for m in owned),
-        "cards_priced": sum(m.quantity for m in priced),
-        "needs_review": sum(m.quantity for m in owned if m.confidence not in mt.CONFIDENT),
-        "match_confidence": dict(conf),
-        "top_cards": top,
-        "by_generation": [{
-            "generation": g,
-            "label": f"Gen {g}" if g else "Mixed / other",
-            "cards": cards_by_gen[g],
-            "value": round(value_by_gen[g], 2),
-        } for g in gens],
-    }
+    if len(cards) > MAX_ROWS:
+        raise ValueError("That workbook has too many rows to be a checklist.")
+    return mt.match_cards(cards, tcg, mt.load_mapping(tcg, tab_order), mt.load_overrides())

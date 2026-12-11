@@ -43,6 +43,18 @@
   td a:hover { text-decoration: underline; }
   .chart-box { position: relative; height: 320px; }
   .table-wrap { overflow-x: auto; }
+  #log { max-height: 420px; overflow-y: auto; margin: 12px 0; display: flex; flex-direction: column; gap: 10px; }
+  #log:empty { display: none; }
+  .msg { max-width: 85%; padding: 10px 14px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.you { align-self: flex-end; background: var(--accent); color: #fff; }
+  .msg.agent { align-self: flex-start; border: 1px solid var(--line); }
+  .msg.pending { color: var(--muted); }
+  #examples { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  button.plain { background: none; color: var(--accent); border: 1px solid var(--line); padding: 5px 12px; font-size: .9rem; }
+  #ask { display: flex; gap: 8px; }
+  #question { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line);
+              background: var(--bg); color: var(--text); font: inherit; }
+  #chat-error { color: #c0352b; margin-top: 8px; }
   footer { margin-top: 28px; color: var(--muted); font-size: .8rem; }
 </style>
 </head>
@@ -55,7 +67,7 @@
   <div class="card" id="upload">
     <div id="drop">
       <p><strong>Drop your checklist here</strong> or choose a file</p>
-      <p class="muted">A MasterEmerald Pokémon TCG checklist workbook (.xlsm or .xlsx). It's read once to work out the value and isn't kept.</p>
+      <p class="muted">A MasterEmerald Pokémon TCG checklist workbook (.xlsm or .xlsx). The file itself isn't kept. The list of cards you own is saved so you can come back to it, and you can delete it at any time.</p>
       <input type="file" id="file" accept=".xlsm,.xlsx" hidden>
       <button id="pick" type="button">Choose file</button>
     </div>
@@ -63,11 +75,25 @@
   </div>
 
   <div id="results">
+    <p class="muted">Showing your saved cards. Uploading again replaces them. <button id="forget" type="button">Delete my data</button></p>
     <div class="stats">
       <div class="stat"><b id="s-value"></b><span>Collection value</span></div>
       <div class="stat"><b id="s-cards"></b><span>Cards owned</span></div>
       <div class="stat"><b id="s-review"></b><span>Cards not confidently priced</span></div>
       <div class="stat"><b id="s-date"></b><span>Prices as of</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Ask about your cards</h2>
+      <p class="muted" id="chat-note"></p>
+      <div id="log" aria-live="polite"></div>
+      <div id="examples"></div>
+      <form id="ask">
+        <input id="question" autocomplete="off" placeholder="Ask a question" aria-label="Your question" required>
+        <button id="send" type="submit">Ask</button>
+        <button id="clear" type="button" class="plain">New chat</button>
+      </form>
+      <div id="chat-error" role="alert"></div>
     </div>
 
     <div class="card">
@@ -112,8 +138,76 @@ async function upload(file) {
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.detail || "Something went wrong.");
     render(body);
+    loadChat();
+    $("results").scrollIntoView({behavior: "smooth"});
   } catch (e) { showError(e.message); }
-  finally { $("pick").disabled = false; $("pick").textContent = "Choose file"; }
+  finally { $("pick").disabled = false; $("pick").textContent = "Choose file"; $("file").value = ""; }
+}
+
+async function load() {
+  const res = await fetch("/api/collection");
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) return showError(body.detail || "Something went wrong.");
+  if (!body.empty) { render(body); loadChat(); }
+}
+
+// Replies are only ever added as text, never as HTML. **bold** is the one bit of formatting shown.
+function addMessage(role, text) {
+  const div = document.createElement("div");
+  div.className = "msg " + role;
+  text.split(/\*\*([^*\n]+)\*\*/).forEach((part, i) => {
+    if (i % 2) { const b = document.createElement("strong"); b.textContent = part; div.append(b); }
+    else div.append(part);
+  });
+  $("log").append(div);
+  $("log").scrollTop = $("log").scrollHeight;
+  return div;
+}
+
+async function loadChat() {
+  const res = await fetch("/api/chat");
+  const body = await res.json().catch(() => ({}));
+  $("log").innerHTML = ""; $("examples").innerHTML = ""; $("chat-error").textContent = "";
+  if (!res.ok) { $("chat-error").textContent = body.detail || "Chat isn't available."; return; }
+  $("chat-note").textContent = `Answers use prices as of ${body.price_date}. Model: ${body.model.split("/").pop()}. Check anything that matters.`;
+  $("question").maxLength = body.max_length;
+  body.messages.forEach(m => addMessage(m.role, m.text));
+  body.examples.forEach(text => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "plain"; b.textContent = text;
+    b.onclick = () => askQuestion(text);
+    $("examples").append(b);
+  });
+}
+
+async function askQuestion(text) {
+  if ($("send").disabled || !text.trim()) return;
+  $("chat-error").textContent = ""; $("send").disabled = true; $("clear").disabled = true;
+  const mine = addMessage("you", text);
+  const waiting = addMessage("agent pending", "Looking it up…");
+  try {
+    const res = await fetch("/api/chat", {method: "POST", headers: {"Content-Type": "application/json"},
+                                          body: JSON.stringify({message: text})});
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Something went wrong.");
+    waiting.remove();
+    addMessage("agent", body.answer);
+    $("question").value = "";
+  } catch (e) {
+    waiting.remove(); mine.remove();
+    $("question").value = text;
+    $("chat-error").textContent = e.message;
+  } finally { $("send").disabled = false; $("clear").disabled = false; }
+}
+
+async function forget() {
+  if (!confirm("Delete your saved cards?")) return;
+  const res = await fetch("/api/collection", {method: "DELETE"});
+  if (!res.ok) return showError("Couldn't delete your data. Please try again.");
+  charts.forEach(c => c.destroy()); charts = [];
+  $("top").innerHTML = "";
+  $("results").style.display = "none";
+  showError("");
 }
 
 function bar(canvas, labels, data, color, fmt) {
@@ -161,9 +255,12 @@ function render(r) {
     bar("c-value", labels, r.by_generation.map(g => g.value), css("--accent-2"), money0),
   ];
   $("results").style.display = "block";
-  $("results").scrollIntoView({behavior: "smooth"});
 }
 
+$("forget").onclick = forget;
+$("ask").onsubmit = e => { e.preventDefault(); askQuestion($("question").value); };
+$("clear").onclick = async () => { await fetch("/api/chat", {method: "DELETE"}); loadChat(); };
+load();
 $("pick").onclick = () => $("file").click();
 $("file").onchange = e => e.target.files[0] && upload(e.target.files[0]);
 const drop = $("drop");

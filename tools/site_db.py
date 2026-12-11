@@ -2,6 +2,7 @@
 The website's own database: the card catalog, the newest day's prices and the per-user tables.
 
     python tools/site_db.py init      # once: create a private PostgreSQL server in data/pg
+    python tools/site_db.py migrate   # after pulling changes: add or update accounts and rules
     python tools/site_db.py start     # after a reboot
     python tools/site_db.py refresh   # copy the newest prices from your local database
     python tools/site_db.py stop
@@ -28,6 +29,7 @@ ENV_FILE = ROOT / ".env"
 CLUSTER = ROOT / "data" / "pg"
 SCHEMA = ROOT.parent / "tcgplayer-prices" / "schema.sql"
 AGENT_ENV = ROOT.parent / "tcgappraise-agent" / ".env"
+WRITER_SQL = ROOT / "sql" / "site_writer.sql"
 DB_NAME = "tcg_site"
 PORT = 5440
 
@@ -76,6 +78,7 @@ def create_schema(conn: psycopg.Connection, schema_sql: str) -> None:
         # schema.sql turns row-level security on with no rules, which hides every row from app_reader.
         for table in [t for t, _, _ in COPIES] + ["import_runs"]:
             conn.execute(f"create policy chat_reads on tcgplayer.{table} for select to app_reader using (true)")
+        conn.execute(WRITER_SQL.read_text(encoding="utf-8"))
 
 
 def _binary(name: str) -> str:
@@ -124,9 +127,7 @@ def init() -> None:
     base = f"@127.0.0.1:{PORT}"
     lines = [f"SITE_ADMIN_DATABASE_URL=postgresql://postgres:{admin}{base}/{DB_NAME}",
              f"SITE_DATABASE_URL=postgresql://app_reader:{reader}{base}/{DB_NAME}"]
-    kept = [ln for ln in (ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else [])
-            if not ln.startswith(("SITE_ADMIN_DATABASE_URL=", "SITE_DATABASE_URL="))]
-    ENV_FILE.write_text("\n".join(kept + lines) + "\n", encoding="utf-8")
+    _save_settings(lines)
     start()
     with psycopg.connect(f"postgresql://postgres:{admin}{base}/postgres", autocommit=True) as conn:
         conn.execute(f"create database {DB_NAME}")
@@ -134,7 +135,27 @@ def init() -> None:
         create_schema(conn, SCHEMA.read_text(encoding="utf-8"))
         # The password is generated above from URL-safe characters only.
         conn.execute(f"alter role app_reader login password '{reader}'")
+    migrate()
     print(f"Created database {DB_NAME}. Connection settings are in {ENV_FILE.name}.")
+
+
+def _save_settings(lines: list[str]) -> None:
+    names = tuple(ln.split("=")[0] + "=" for ln in lines)
+    kept = [ln for ln in (ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else [])
+            if not ln.startswith(names)]
+    ENV_FILE.write_text("\n".join(kept + lines) + "\n", encoding="utf-8")
+
+
+def migrate() -> None:
+    """Bring an existing database up to date: the upload account and its rules."""
+    start()
+    password = secrets.token_urlsafe(24)
+    with psycopg.connect(_setting("SITE_ADMIN_DATABASE_URL"), autocommit=True) as conn:
+        conn.execute(WRITER_SQL.read_text(encoding="utf-8"))
+        # Generated here from URL-safe characters only.
+        conn.execute(f"alter role app_writer login password '{password}'")
+    _save_settings([f"SITE_WRITER_DATABASE_URL=postgresql://app_writer:{password}@127.0.0.1:{PORT}/{DB_NAME}"])
+    print("Database is up to date.")
 
 
 def _setting(name: str) -> str:
@@ -160,8 +181,8 @@ def refresh() -> None:
 
 def main():
     ap = argparse.ArgumentParser(description="The website's database.")
-    ap.add_argument("command", choices=["init", "start", "stop", "refresh"])
-    {"init": init, "start": start, "stop": stop, "refresh": refresh}[ap.parse_args().command]()
+    ap.add_argument("command", choices=["init", "migrate", "start", "stop", "refresh"])
+    {"init": init, "migrate": migrate, "start": start, "stop": stop, "refresh": refresh}[ap.parse_args().command]()
 
 
 if __name__ == "__main__":

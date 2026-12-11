@@ -12,7 +12,7 @@ CLAUDE.local.md
 *.xls
 data/reports/
 
-# Price snapshot: rebuilt with tools/build_snapshot.py
+# Price snapshot from the first prototype
 data/snapshot.json.gz
 
 # Logs and Python

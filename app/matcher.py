@@ -9,12 +9,14 @@ writes anything to disk.
 
 import csv
 import difflib
+import logging
 import re
 import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
+log = logging.getLogger(__name__)
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 MAPPING_FILE = DATA_DIR / "set_mapping.csv"
 OVERRIDES_FILE = DATA_DIR / "match_overrides.csv"
@@ -274,18 +276,15 @@ def load_mapping(tcg, tab_order):
                     if g:
                         gids.append(g["groupId"])
                     else:
-                        print(f'  Note: set_mapping.csv – TCGplayer set "{name}" (tab "{tab}") '
-                              f"wasn't downloaded; check GENERATIONS / INCLUDE_ALL_SETS")
+                        log.debug('set_mapping.csv: TCGplayer set "%s" is not in the catalog', name)
                 fallback = (row.get("fallback_to_card_set") or "yes").strip().lower() != "no"
                 mapping[tab] = (gids, fallback)
     else:
-        print(f"  Note: {MAPPING_FILE.name} not found – matching tabs to TCGplayer sets by name")
+        log.warning("%s not found; matching tabs to TCGplayer sets by name", MAPPING_FILE.name)
     for tab in tab_order:
         if tab not in mapping:
             g = tcg.group_by_name(tab)
             mapping[tab] = ([g["groupId"]] if g else [], True)
-            if not g:
-                print(f'  Note: checklist tab "{tab}" has no TCGplayer set – add it to {MAPPING_FILE.name}')
     return mapping
 
 

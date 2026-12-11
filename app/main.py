@@ -1,34 +1,154 @@
-"""TCG Appraiser web app: serves the page and one endpoint that appraises an uploaded checklist."""
-
+"""TCG Appraiser web app: the page, saving, showing and deleting a visitor's cards, and chat about them."""
 import io
+import os
+import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+import psycopg
+from dotenv import dotenv_values
+from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
-from .analyze import Prices, analyze
+from . import chat, store
+from .analyze import Prices, check_workbook, match
 
-WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+ROOT = Path(__file__).resolve().parent.parent
+WEB_DIR = ROOT / "web"
 MAX_UPLOAD = 15 * 1024 * 1024        # the checklist is about 4 MB
+COOKIE = "visitor"                   # a stand-in until there is sign-in
+COOKIE_DAYS = 30
 
 app = FastAPI(title="TCG Appraiser (beta)")
-prices = Prices()                    # loaded once at startup
+prices = Prices()
+
+
+def _url(setting: str) -> str:
+    url = os.environ.get(setting) or dotenv_values(ROOT / ".env").get(setting)
+    if not url:
+        raise HTTPException(503, "The site database isn't set up.")
+    return url
+
+
+def _connect(setting: str) -> psycopg.Connection:
+    url = _url(setting)
+    try:
+        return psycopg.connect(url, autocommit=True, connect_timeout=5)
+    except psycopg.OperationalError:
+        raise HTTPException(503, "The site database isn't running.")
+
+
+def _reader():
+    return _connect("SITE_DATABASE_URL")
+
+
+def _writer():
+    return _connect("SITE_WRITER_DATABASE_URL")
+
+
+def _visitor(request: Request) -> str | None:
+    try:
+        return str(uuid.UUID(request.cookies.get(COOKIE, "")))
+    except ValueError:
+        return None
 
 
 @app.post("/api/appraise")
-async def appraise(file: UploadFile = File(...)):
-    data = await file.read(MAX_UPLOAD + 1)
+def appraise(request: Request, response: Response, file: UploadFile = File(...)):
+    data = file.file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "That file is too large (limit 15 MB).")
-    if not data.startswith(b"PK"):   # .xlsx/.xlsm files are zip archives
-        raise HTTPException(400, "Please upload an Excel checklist (.xlsm or .xlsx).")
+    with _reader() as conn:
+        tcg, printing_ids = prices.get(conn)
     try:
-        return analyze(prices, io.BytesIO(data))
+        check_workbook(data)
+        rows = store.owned_rows(match(tcg, io.BytesIO(data)), printing_ids)
     except ValueError as e:
         raise HTTPException(422, str(e))
     except Exception:
         raise HTTPException(422, "Couldn't read that workbook. Is it a MasterEmerald Pokémon TCG checklist?")
+    if not rows:
+        raise HTTPException(422, "No cards are marked as owned in that checklist, so nothing was saved.")
+
+    user = _visitor(request) or str(uuid.uuid4())
+    with _writer() as conn:
+        store.save(conn, user, rows)
+    chat.conversations.clear(user)          # earlier answers were about the old cards
+    response.set_cookie(COOKIE, user, max_age=COOKIE_DAYS * 86400, httponly=True, samesite="strict",
+                        secure=request.url.scheme == "https")
+    with _reader() as conn:
+        return store.summary(conn, user)
+
+
+@app.get("/api/collection")
+def collection(request: Request):
+    user = _visitor(request)
+    if user:
+        with _reader() as conn:
+            found = store.summary(conn, user)
+        if found:
+            return found
+    return {"empty": True}
+
+
+@app.delete("/api/collection", status_code=204)
+def delete_collection(request: Request):
+    response = Response(status_code=204)
+    user = _visitor(request)
+    if user:
+        with _writer() as conn:
+            store.delete(conn, user)
+        chat.conversations.clear(user)
+    response.delete_cookie(COOKIE)
+    return response
+
+
+class Question(BaseModel):
+    message: str = Field(max_length=chat.MAX_QUESTION)
+
+
+def _chat_user(request: Request) -> tuple[str, str]:
+    """(user id, price date) for a visitor who has saved cards."""
+    user = _visitor(request)
+    if user:
+        with _reader() as conn:
+            day = store.price_date_if_saved(conn, user)
+        if day:
+            return user, day
+    raise HTTPException(409, "Upload your checklist first.")
+
+
+@app.get("/api/chat")
+def chat_so_far(request: Request):
+    user, day = _chat_user(request)
+    return {"price_date": day, "model": chat.model(), "examples": chat.EXAMPLES,
+            "max_length": chat.MAX_QUESTION, "messages": chat.conversations.get(user).shown}
+
+
+@app.post("/api/chat")
+def ask(request: Request, question: Question):
+    user, day = _chat_user(request)
+    text = question.message.strip()
+    if not text:
+        raise HTTPException(422, "Type a question first.")
+    talk = chat.conversations.get(user)
+    if not talk.lock.acquire(blocking=False):
+        raise HTTPException(409, "Still answering your last question.")
+    try:
+        return {"answer": chat.ask(_url("SITE_DATABASE_URL"), user, day, talk, text)}
+    except chat.ModelUnavailable as e:
+        raise HTTPException(502, str(e))
+    finally:
+        talk.lock.release()
+
+
+@app.delete("/api/chat", status_code=204)
+def new_chat(request: Request):
+    user = _visitor(request)
+    if user:
+        chat.conversations.clear(user)
+    return Response(status_code=204)
 
 
 @app.get("/")
