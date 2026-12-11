@@ -82,3 +82,9 @@ def test_bad_files_are_refused_and_save_nothing(visitor):
     assert "too large" in upload(a, bomb.getvalue()).json()["detail"]
     assert "No cards are marked" in upload(a, checklist(("Fakemon", "1/2", 0))).json()["detail"]
     assert a.cookies.get(main.COOKIE) is None
+
+
+def test_health_check_works_and_the_api_docs_are_off(visitor):
+    c = visitor()
+    assert c.get("/health").json() == {"ok": True}
+    assert c.get("/docs").status_code == 404 and c.get("/openapi.json").status_code == 404

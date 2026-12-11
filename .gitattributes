@@ -1,0 +1,3 @@
+# Scripts and server files run on Linux
+*.sh text eol=lf
+deploy/server/* text eol=lf

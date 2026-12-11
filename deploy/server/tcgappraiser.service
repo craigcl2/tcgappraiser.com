@@ -1,0 +1,21 @@
+[Unit]
+Description=TCG Appraiser
+After=network.target postgresql.service
+
+[Service]
+User=tcg
+WorkingDirectory=/opt/tcgappraiser/app
+EnvironmentFile=/opt/tcgappraiser/.env
+Environment=AGENT_LOG_DIR=/opt/tcgappraiser/logs
+# One process only: chat conversations are kept in its memory.
+ExecStart=/opt/tcgappraiser/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/tcgappraiser/logs
+
+[Install]
+WantedBy=multi-user.target

@@ -27,5 +27,6 @@ __pycache__/
 build/
 dist/
 
-# Local site database
+# Local site database, and the settings file for the server (holds passwords)
 data/pg/
+data/server.env

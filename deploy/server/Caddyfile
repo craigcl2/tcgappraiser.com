@@ -1,0 +1,18 @@
+# Caddy gets and renews the HTTPS certificate by itself once the domain points at this server.
+__DOMAIN__ {
+    encode gzip
+    request_body {
+        max_size 16MB
+    }
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        X-Frame-Options "DENY"
+    }
+    reverse_proxy 127.0.0.1:8000
+}
+
+www.__DOMAIN__ {
+    redir https://__DOMAIN__{uri} permanent
+}

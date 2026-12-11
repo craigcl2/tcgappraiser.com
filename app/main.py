@@ -20,7 +20,7 @@ MAX_UPLOAD = 15 * 1024 * 1024        # the checklist is about 4 MB
 COOKIE = "visitor"                   # a stand-in until there is sign-in
 COOKIE_DAYS = 30
 
-app = FastAPI(title="TCG Appraiser (beta)")
+app = FastAPI(title="TCG Appraiser (beta)", docs_url=None, redoc_url=None, openapi_url=None)
 prices = Prices()
 
 
@@ -171,6 +171,13 @@ def new_chat(request: Request):
     if user:
         chat.conversations.clear(user)
     return Response(status_code=204)
+
+
+@app.get("/health")
+def health():
+    with _reader() as conn:
+        conn.execute("select 1")
+    return {"ok": True}
 
 
 @app.get("/")

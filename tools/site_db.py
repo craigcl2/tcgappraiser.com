@@ -7,6 +7,9 @@ The website's own database: the card catalog, the newest day's prices and the pe
     python tools/site_db.py refresh   # copy the newest prices from your local database
     python tools/site_db.py stop
 
+    python tools/site_db.py remote-init      # the same, on the AWS server, through an SSH tunnel
+    python tools/site_db.py remote-refresh   # (use deploy/refresh-remote.ps1, which opens the tunnel)
+
 The source database is only read. The copy is one-way and replaces the previous day's prices.
 Needs the PostgreSQL server programs and a tcgplayer-prices checkout next to this folder (for schema.sql).
 """
@@ -32,6 +35,7 @@ AGENT_ENV = ROOT.parent / "tcgappraise-agent" / ".env"
 WRITER_SQL = ROOT / "sql" / "site_writer.sql"
 DB_NAME = "tcg_site"
 PORT = 5440
+SERVER_ENV = ROOT / "data" / "server.env"      # settings to send to the server; holds passwords
 
 LATEST = "(select max(price_date) from tcgplayer.import_runs where status = 'succeeded')"
 # What the agent's tools read, in an order that satisfies the foreign keys. extended_data and
@@ -165,12 +169,12 @@ def _setting(name: str) -> str:
     return value
 
 
-def refresh() -> None:
+def refresh(target_url: str | None = None) -> None:
     source_url = (os.environ.get("SOURCE_DATABASE_URL") or dotenv_values(ENV_FILE).get("SOURCE_DATABASE_URL")
                   or dotenv_values(AGENT_ENV).get("AGENT_DATABASE_URL"))
     if not source_url:
         raise SystemExit("Set SOURCE_DATABASE_URL in .env to your local price database.")
-    target_url = _setting("SITE_ADMIN_DATABASE_URL")
+    target_url = target_url or _setting("SITE_ADMIN_DATABASE_URL")
     if urlsplit(source_url)[1:3] == urlsplit(target_url)[1:3]:
         raise SystemExit("Source and target are the same database.")
     with psycopg.connect(source_url, autocommit=True) as source, \
@@ -179,10 +183,52 @@ def refresh() -> None:
     print("Copied " + ", ".join(f"{k}: {v}" for k, v in counts.items()))
 
 
+def _remote_url(database: str) -> str:
+    """The server's PostgreSQL, as seen through the SSH tunnel: REMOTE_ADMIN_DATABASE_URL in .env."""
+    return urlsplit(_setting("REMOTE_ADMIN_DATABASE_URL"))._replace(path=f"/{database}").geturl()
+
+
+def remote_init(admin_url: str | None = None, out: Path | None = None) -> None:
+    """Create the site database on the server and write the settings file the server needs.
+
+    Safe to run again: an existing database keeps its data and gets the latest rules, and the
+    passwords are replaced, so send the new settings file to the server afterwards.
+    """
+    admin_url = admin_url or _remote_url("postgres")
+    out = out or SERVER_ENV
+    with psycopg.connect(admin_url, autocommit=True) as conn:
+        if not conn.execute("select 1 from pg_database where datname = %s", (DB_NAME,)).fetchone():
+            conn.execute(f"create database {DB_NAME}")
+    reader, writer = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
+    with psycopg.connect(urlsplit(admin_url)._replace(path=f"/{DB_NAME}").geturl(), autocommit=True) as conn:
+        if conn.execute("select to_regclass('tcgplayer.cards')").fetchone()[0] is None:
+            if not SCHEMA.exists():
+                raise SystemExit(f"Can't find {SCHEMA}.")
+            create_schema(conn, SCHEMA.read_text(encoding="utf-8"))
+        else:
+            conn.execute(WRITER_SQL.read_text(encoding="utf-8"))
+        # Generated above from URL-safe characters only.
+        conn.execute(f"alter role app_reader login password '{reader}'")
+        conn.execute(f"alter role app_writer login password '{writer}'")
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(
+        f"SITE_DATABASE_URL=postgresql://app_reader:{reader}@127.0.0.1:5432/{DB_NAME}\n"
+        f"SITE_WRITER_DATABASE_URL=postgresql://app_writer:{writer}@127.0.0.1:5432/{DB_NAME}\n"
+        "SITE_CHAT_MODEL=bedrock:qwen.qwen3-32b\nAWS_REGION=us-west-2\nAGENT_LOG_CONTENT=0\n"
+        "AWS_BEARER_TOKEN_BEDROCK=\n", encoding="utf-8")
+    print(f"Database {DB_NAME} is ready on the server. Settings for it are in {out}.")
+
+
+def remote_refresh() -> None:
+    refresh(_remote_url(DB_NAME))
+
+
 def main():
+    commands = {"init": init, "migrate": migrate, "start": start, "stop": stop, "refresh": refresh,
+                "remote-init": remote_init, "remote-refresh": remote_refresh}
     ap = argparse.ArgumentParser(description="The website's database.")
-    ap.add_argument("command", choices=["init", "migrate", "start", "stop", "refresh"])
-    {"init": init, "migrate": migrate, "start": start, "stop": stop, "refresh": refresh}[ap.parse_args().command]()
+    ap.add_argument("command", choices=list(commands))
+    commands[ap.parse_args().command]()
 
 
 if __name__ == "__main__":

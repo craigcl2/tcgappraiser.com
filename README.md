@@ -72,6 +72,70 @@ The chat limits apply only to hosted models; a local model costs nothing. At abo
 | `sql/` | the upload account and its rules |
 | `data/` | set mapping, match corrections and the local database |
 
-## Not done yet
+## Hosting on AWS
 
-- Sign-in (a browser cookie stands in for it), usage limits and hosting.
+One small Lightsail server runs everything: the site, its PostgreSQL database and the Caddy web server, which gets the HTTPS certificate by itself. The database is reachable from the server only. Your laptop reaches it through an SSH tunnel to copy prices. The server calls Bedrock for chat. Setup is once; after that, updating is one command.
+
+Files for this are in `deploy/`: `server/` (what runs on the server), `push.ps1` (uploads the last commit and updates the server) and `refresh-remote.ps1` (the tunnel for database setup and the daily price copy). Both scripts take `-Server ubuntu@<ip>` and `-Key <path to the .pem file>`.
+
+**1. Create the server.** In the AWS console, open Lightsail and create an instance: region Oregon (us-west-2), Linux/Unix, OS only, Ubuntu 24.04 LTS, the 2 GB plan (check the price on the page; about $12 a month when this was written). Download its SSH key. On the Networking tab, create a static IP, attach it, and make sure the firewall allows SSH, HTTP and HTTPS. Turn on automatic snapshots.
+
+**2. Point the domain at it.** In Cloudflare DNS for tcgappraiser.com, add an `A` record for `@` with the static IP, and a `CNAME` for `www` pointing to `tcgappraiser.com`. Set both to "DNS only" (grey cloud), because the server gets its own certificate.
+
+**3. Set a budget alert.** In AWS Billing, create a monthly cost budget of about $20 that emails you.
+
+**4. Install the server software.** Commit your work first, then:
+
+```powershell
+deploy\push.ps1 -Server ubuntu@<ip> -Key <key.pem> -FirstTime
+```
+
+**5. Create the database.** Get the database admin password, and add it to this folder's `.env` (never commit that file):
+
+```powershell
+ssh -i <key.pem> ubuntu@<ip> sudo cat /root/pg-admin-password
+```
+
+```
+REMOTE_ADMIN_DATABASE_URL=postgresql://postgres:<password>@127.0.0.1:5441/postgres
+```
+
+```powershell
+deploy\refresh-remote.ps1 -Server ubuntu@<ip> -Key <key.pem> -Task remote-init
+deploy\refresh-remote.ps1 -Server ubuntu@<ip> -Key <key.pem>
+```
+
+The first command creates the database and writes `data/server.env` (passwords for the site). The second copies the newest prices from your local database.
+
+**6. Send the settings and add the Bedrock key.**
+
+```powershell
+deploy\push.ps1 -Server ubuntu@<ip> -Key <key.pem> -Env data\server.env
+ssh -t -i <key.pem> ubuntu@<ip> sudo nano /opt/tcgappraiser/.env
+```
+
+Type the key after `AWS_BEARER_TOKEN_BEDROCK=`, save, and exit.
+
+**7. Start the site.**
+
+```powershell
+deploy\push.ps1 -Server ubuntu@<ip> -Key <key.pem>
+```
+
+It prints `active` and `{"ok":true}` when the site is up. Open <https://tcgappraiser.com>; the certificate arrives within a minute of the DNS record resolving.
+
+**Every day.** After the price downloader finishes, run `refresh-remote.ps1` without `-Task` (a Windows scheduled task is the easy way). The site picks up the new prices on its own, no restart.
+
+**Every update.** Commit, then run `push.ps1` without extra options.
+
+**Changing the Bedrock key.** `ssh -t -i <key.pem> ubuntu@<ip> sudo nano /opt/tcgappraiser/.env`, then `sudo systemctl restart tcgappraiser`. A restart clears in-progress chats.
+
+**Looking at problems.** `sudo journalctl -u tcgappraiser -n 50` on the server. The agent's logs in `/opt/tcgappraiser/logs` hold counts and timings only.
+
+**Backups.** The server writes a daily copy of the visitors' saved cards to `/var/backups/tcgappraiser` (one file per weekday). Prices are rebuilt from your laptop.
+
+**Known gaps.**
+- Limits count visitors by cookie, not by address, so someone clearing cookies gets fresh per-visitor limits. The $1 a day chat cap and the 500 uploads a day cap still hold.
+- It runs as one process because chat conversations live in its memory.
+- While the nightly copy runs, the catalog is locked for a few seconds to a minute and requests wait.
+- Memory: on the development machine the site process peaked at 234 MB after a 25,000-card checklist upload, several sample uploads and chat. That is Windows, not the server, and PostgreSQL and the system need memory too, so start on 2 GB with the swap file and look again after some real use.

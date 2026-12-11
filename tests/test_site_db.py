@@ -49,3 +49,21 @@ def test_chat_role_can_read_the_catalog_but_not_change_it(databases):
             target.execute("delete from tcgplayer.prices")
     finally:
         target.execute("reset role")
+
+
+def test_remote_init_builds_the_database_and_can_be_repeated(server, tmp_path):
+    admin = f"{server}/postgres"
+    out = tmp_path / "server.env"
+    site_db.remote_init(admin, out)
+    first = out.read_text(encoding="utf-8")
+    site_db.remote_init(admin, out)                  # again: keeps the database, replaces the passwords
+    second = out.read_text(encoding="utf-8")
+    settings = dict(line.split("=", 1) for line in second.splitlines())
+    assert settings["SITE_DATABASE_URL"].startswith("postgresql://app_reader:") and settings["SITE_DATABASE_URL"].endswith("/tcg_site")
+    assert settings["SITE_WRITER_DATABASE_URL"].startswith("postgresql://app_writer:")
+    assert settings["AGENT_LOG_CONTENT"] == "0" and "AWS_BEARER_TOKEN_BEDROCK" in settings
+    assert first != second
+    with psycopg.connect(f"{server}/tcg_site", autocommit=True) as c:
+        assert c.execute("select to_regclass('app.usage_daily')").fetchone()[0] is not None
+        logins = c.execute("select rolname from pg_roles where rolcanlogin and rolname like 'app_%' order by 1").fetchall()
+    assert logins == [("app_reader",), ("app_writer",)]
