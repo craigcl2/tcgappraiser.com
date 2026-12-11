@@ -16,8 +16,8 @@ apt-get install -y postgresql-18
 
 # The admin password is for you, through an SSH tunnel, when setting up and copying prices.
 if [ ! -f /root/pg-admin-password ]; then
-    umask 077
-    openssl rand -base64 24 | tr -d '=+/' > /root/pg-admin-password
+    # In a subshell, so the strict umask doesn't leak into folders created later.
+    (umask 077; openssl rand -base64 24 | tr -d '=+/' > /root/pg-admin-password)
     sudo -u postgres psql -qc "alter user postgres password '$(cat /root/pg-admin-password)'"
 fi
 
