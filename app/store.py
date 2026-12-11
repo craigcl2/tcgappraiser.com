@@ -93,7 +93,9 @@ def summary(conn, user_id: str) -> dict | None:
                            "quantity": qty, "price": float(price), "value": value, "url": url})
 
     def label(g):
-        return "Not matched" if g is None else f"Gen {g}" if g else "Mixed / other"
+        if g is None:
+            return "Not matched"
+        return f"Gen {g}" + {0: " (misc cards)", 10: " (Mega Evolution)"}.get(g, "")
 
     return {
         "price_date": str(day),
