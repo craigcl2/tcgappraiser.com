@@ -40,6 +40,20 @@ After uploading, you can ask questions about your cards. The default model is Qw
 
 The conversation is kept on the server in memory, so a restart clears it. Logs hold counts and timings only. Set `AGENT_LOG_CONTENT=1` to log questions and answers while debugging.
 
+## Limits
+
+So that someone hammering the site can't run up the bill. Counts are kept in the site database, per day on Pacific time, so restarting the server doesn't reset them.
+
+| Setting in `.env` | Default | What it limits |
+|---|---|---|
+| `SITE_DAILY_BUDGET_USD` | 1 | Chat for everyone, worked out from the tokens the hosted model reports. When it is spent, chat rests until tomorrow; uploads and results keep working. |
+| `SITE_VISITOR_QUESTIONS` | 30 | Questions per visitor per day |
+| `SITE_VISITOR_UPLOADS` | 10 | Uploads per visitor per day |
+| `SITE_DAILY_UPLOADS` | 500 | Uploads for everyone, including visitors with no cookie |
+| `SITE_PRICE_IN_PER_M`, `SITE_PRICE_OUT_PER_M` | 0.15, 0.60 | Dollars per million tokens for Qwen3 32B on Bedrock. From third-party listings, not checked against AWS's own page. |
+
+The chat limits apply only to hosted models; a local model costs nothing. At about 3,000 tokens in and 200 out, one question costs roughly $0.0006, so $1 is around 1,800 questions. The limits don't use the visitor's address yet; that comes with hosting.
+
 ## Sample checklist
 
 `web/sample/sample-checklist.xlsx` is what the "Try a sample collection" button uploads, and people can download it. It lists about 11,000 cards picked at random from the public catalog, favouring cheaper ones so the total looks like a real collection. It contains nothing from anyone's collection. To rebuild it after the catalog changes:

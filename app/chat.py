@@ -81,8 +81,8 @@ class ModelUnavailable(Exception):
     pass
 
 
-def ask(url: str, user_id: str, price_date: str, talk: Conversation, question: str) -> str:
-    """Answer one question. The caller holds talk.lock."""
+def ask(url: str, user_id: str, price_date: str, talk: Conversation, question: str) -> tuple[str, tuple[int, int]]:
+    """Answer one question; returns the answer and the tokens used. The caller holds talk.lock."""
     ctx = _context(url, user_id, price_date)
     try:
         result = run_agent(ctx, question, model=model(), history=trim(talk.history) if talk.history else None,
@@ -94,4 +94,4 @@ def ask(url: str, user_id: str, price_date: str, talk: Conversation, question: s
         raise ModelUnavailable(UNAVAILABLE)
     talk.history, talk.amounts = result["messages"], result["amounts"]
     talk.shown += [{"role": "you", "text": question}, {"role": "agent", "text": result["answer"]}]
-    return result["answer"]
+    return result["answer"], result["tokens"]

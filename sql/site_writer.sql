@@ -20,3 +20,16 @@ create policy adds_own on app.card_matches for insert to app_writer
 drop policy if exists removes_own on app.card_matches;
 create policy removes_own on app.card_matches for delete to app_writer
     using (user_id = nullif(current_setting('app.user_id', true), '')::uuid);
+
+-- Daily use, for the limits. One row per day for everyone ('all') and one per visitor. It holds counts
+-- only, and random visitor ids, so it needs no row-level rules.
+create table if not exists app.usage_daily (
+    day        date   not null,
+    who        text   not null,
+    questions  int    not null default 0,
+    uploads    int    not null default 0,
+    tokens_in  bigint not null default 0,
+    tokens_out bigint not null default 0,
+    primary key (day, who)
+);
+grant select, insert, update on app.usage_daily to app_writer;

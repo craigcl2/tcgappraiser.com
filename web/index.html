@@ -171,13 +171,18 @@ async function loadChat() {
   const body = await res.json().catch(() => ({}));
   $("log").innerHTML = ""; $("examples").innerHTML = ""; $("chat-error").textContent = "";
   if (!res.ok) { $("chat-error").textContent = body.detail || "Chat isn't available."; return; }
-  $("chat-note").textContent = `Answers use prices as of ${body.price_date}. Model: ${body.model.split("/").pop()}. Check anything that matters.`;
+  const left = body.left == null ? "" : ` ${body.left} questions left today.`;
+  $("chat-note").textContent = body.resting
+    ? "Chat has reached its daily limit for everyone and is resting until tomorrow. Your cards and totals still work."
+    : `Answers use prices as of ${body.price_date}. Model: ${body.model.split("/").pop()}. Check anything that matters.${left}`;
+  $("question").disabled = $("send").disabled = body.resting;
   $("question").maxLength = body.max_length;
   body.messages.forEach(m => addMessage(m.role, m.text));
   body.examples.forEach(text => {
     const b = document.createElement("button");
     b.type = "button"; b.className = "plain"; b.textContent = text;
     b.onclick = () => askQuestion(text);
+    b.disabled = body.resting;
     $("examples").append(b);
   });
 }
@@ -194,6 +199,7 @@ async function askQuestion(text) {
     if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Something went wrong.");
     waiting.remove();
     addMessage("agent", body.answer);
+    if (body.left != null) $("chat-note").textContent = $("chat-note").textContent.replace(/ \d+ questions left today\./, ` ${body.left} questions left today.`);
     $("question").value = "";
   } catch (e) {
     waiting.remove(); mine.remove();

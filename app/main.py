@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import chat, store
+from . import chat, limits, store
 from .analyze import Prices, check_workbook, match
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,6 +47,15 @@ def _writer():
     return _connect("SITE_WRITER_DATABASE_URL")
 
 
+def _limited(action, *args):
+    """Run a limits function on the writer connection; turn a reached limit into a 429."""
+    try:
+        with _writer() as conn:
+            return action(conn, *args)
+    except limits.LimitReached as e:
+        raise HTTPException(429, str(e))
+
+
 def _visitor(request: Request) -> str | None:
     try:
         return str(uuid.UUID(request.cookies.get(COOKIE, "")))
@@ -56,6 +65,8 @@ def _visitor(request: Request) -> str | None:
 
 @app.post("/api/appraise")
 def appraise(request: Request, response: Response, file: UploadFile = File(...)):
+    user = _visitor(request) or str(uuid.uuid4())
+    _limited(limits.take_upload, user)
     data = file.file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "That file is too large (limit 15 MB).")
@@ -71,7 +82,6 @@ def appraise(request: Request, response: Response, file: UploadFile = File(...))
     if not rows:
         raise HTTPException(422, "No cards are marked as owned in that checklist, so nothing was saved.")
 
-    user = _visitor(request) or str(uuid.uuid4())
     with _writer() as conn:
         store.save(conn, user, rows)
     chat.conversations.clear(user)          # earlier answers were about the old cards
@@ -122,8 +132,11 @@ def _chat_user(request: Request) -> tuple[str, str]:
 @app.get("/api/chat")
 def chat_so_far(request: Request):
     user, day = _chat_user(request)
+    hosted = limits.applies_to_chat(chat.model())
     return {"price_date": day, "model": chat.model(), "examples": chat.EXAMPLES,
-            "max_length": chat.MAX_QUESTION, "messages": chat.conversations.get(user).shown}
+            "max_length": chat.MAX_QUESTION, "messages": chat.conversations.get(user).shown,
+            "resting": hosted and _limited(lambda conn: limits.resting(conn)),
+            "left": _limited(limits.questions_left, user) if hosted else None}
 
 
 @app.post("/api/chat")
@@ -135,10 +148,19 @@ def ask(request: Request, question: Question):
     talk = chat.conversations.get(user)
     if not talk.lock.acquire(blocking=False):
         raise HTTPException(409, "Still answering your last question.")
+    hosted = limits.applies_to_chat(chat.model())
     try:
-        return {"answer": chat.ask(_url("SITE_DATABASE_URL"), user, day, talk, text)}
-    except chat.ModelUnavailable as e:
-        raise HTTPException(502, str(e))
+        if hosted:
+            _limited(limits.take_question, user)
+        try:
+            answer, (tokens_in, tokens_out) = chat.ask(_url("SITE_DATABASE_URL"), user, day, talk, text)
+        except chat.ModelUnavailable as e:
+            if hosted:
+                _limited(limits.give_back_question, user)
+            raise HTTPException(502, str(e))
+        if hosted:
+            _limited(limits.record_tokens, user, tokens_in, tokens_out)
+        return {"answer": answer, "left": _limited(limits.questions_left, user) if hosted else None}
     finally:
         talk.lock.release()
 
