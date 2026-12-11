@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TCG Appraiser (beta)</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1c2330; --muted: #5d6779; --line: #e3e6eb;
+    --accent: #2f6fed; --accent-2: #12a07a; --warn-bg: #fff4d6; --warn-text: #6b4e00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #11151c; --card: #1a202a; --text: #e7ebf2; --muted: #9aa5b8; --line: #2a3240;
+            --accent: #6b9bff; --accent-2: #3cc9a0; --warn-bg: #3a3012; --warn-text: #f2d98a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { margin: 0; font-size: 1.8rem; }
+  .beta { display: inline-block; margin-left: 8px; padding: 2px 10px; border-radius: 99px; vertical-align: middle;
+          background: var(--warn-bg); color: var(--warn-text); font-size: .75rem; font-weight: 600; letter-spacing: .04em; }
+  .lede { color: var(--muted); margin: 6px 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: 1.05rem; }
+  #drop { border: 2px dashed var(--line); border-radius: 12px; padding: 28px; text-align: center; cursor: pointer; }
+  #drop.over { border-color: var(--accent); }
+  #drop p { margin: 0 0 6px; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 9px 18px; font: inherit; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  .muted { color: var(--muted); font-size: .9rem; }
+  #error { color: #c0352b; margin-top: 12px; display: none; }
+  #results { display: none; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .stat b { display: block; font-size: 1.6rem; }
+  .stat span { color: var(--muted); font-size: .85rem; }
+  table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: .8rem; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td a { color: var(--accent); text-decoration: none; }
+  td a:hover { text-decoration: underline; }
+  .chart-box { position: relative; height: 320px; }
+  .table-wrap { overflow-x: auto; }
+  footer { margin-top: 28px; color: var(--muted); font-size: .8rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>TCG Appraiser <span class="beta">BETA</span></h1>
+  <p class="lede">Upload your Pokémon TCG checklist and see what your collection is worth, using current TCGplayer market prices.
+    This is an early beta – matches and prices can be wrong, so treat the numbers as a guide.</p>
+
+  <div class="card" id="upload">
+    <div id="drop">
+      <p><strong>Drop your checklist here</strong> or choose a file</p>
+      <p class="muted">A MasterEmerald Pokémon TCG checklist workbook (.xlsm or .xlsx). It's read once to work out the value and isn't kept.</p>
+      <input type="file" id="file" accept=".xlsm,.xlsx" hidden>
+      <button id="pick" type="button">Choose file</button>
+    </div>
+    <div id="error" role="alert"></div>
+  </div>
+
+  <div id="results">
+    <div class="stats">
+      <div class="stat"><b id="s-value"></b><span>Collection value</span></div>
+      <div class="stat"><b id="s-cards"></b><span>Cards owned</span></div>
+      <div class="stat"><b id="s-review"></b><span>Cards not confidently priced</span></div>
+      <div class="stat"><b id="s-date"></b><span>Prices as of</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Your top 10 cards</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>Card</th><th>Set</th><th>Variant</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Value</th></tr></thead>
+          <tbody id="top"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card"><h2>Cards owned by generation</h2><div class="chart-box"><canvas id="c-cards"></canvas></div></div>
+    <div class="card"><h2>Value by generation</h2><div class="chart-box"><canvas id="c-value"></canvas></div></div>
+    <p class="muted">Values use TCGplayer market price and count only cards matched with confidence; cards not confidently priced are excluded.
+      Prices are for a single copy in the matched printing, which may differ from your card's condition.</p>
+  </div>
+
+  <footer>
+    This product uses TCGplayer data but is not endorsed or certified by TCGplayer. Card names link to their TCGplayer pages.
+    Checklist format by MasterEmerald.
+  </footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const money = n => n.toLocaleString("en-US", {style: "currency", currency: "USD"});
+const money0 = n => n.toLocaleString("en-US", {style: "currency", currency: "USD", maximumFractionDigits: 0});
+let charts = [];
+
+function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+
+function showError(msg) { const e = $("error"); e.textContent = msg; e.style.display = msg ? "block" : "none"; }
+
+async function upload(file) {
+  showError("");
+  $("pick").disabled = true; $("pick").textContent = "Appraising… (about 20 seconds)";
+  try {
+    const form = new FormData(); form.append("file", file);
+    const res = await fetch("/api/appraise", {method: "POST", body: form});
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.detail || "Something went wrong.");
+    render(body);
+  } catch (e) { showError(e.message); }
+  finally { $("pick").disabled = false; $("pick").textContent = "Choose file"; }
+}
+
+function bar(canvas, labels, data, color, fmt) {
+  return new Chart($(canvas), {
+    type: "bar",
+    data: {labels, datasets: [{data, backgroundColor: color, borderRadius: 4}]},
+    options: {
+      maintainAspectRatio: false,
+      plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => fmt(c.parsed.y)}}},
+      scales: {
+        x: {ticks: {color: css("--muted")}, grid: {display: false}},
+        y: {ticks: {color: css("--muted"), callback: v => fmt(v)}, grid: {color: css("--line")}, beginAtZero: true}
+      }
+    }
+  });
+}
+
+function render(r) {
+  $("s-value").textContent = money(r.total_value);
+  $("s-cards").textContent = r.cards_owned.toLocaleString();
+  $("s-review").textContent = r.needs_review.toLocaleString();
+  $("s-date").textContent = r.price_date;
+
+  const tbody = $("top"); tbody.innerHTML = "";
+  r.top_cards.forEach((c, i) => {
+    const tr = document.createElement("tr");
+    const cells = [i + 1, null, c.set, c.variant, c.quantity, money(c.price), money(c.value)];
+    cells.forEach((v, j) => {
+      const td = document.createElement("td");
+      if (j >= 4) td.className = "num";
+      if (j === 1) {
+        const label = c.name + (c.number ? " " + c.number : "");
+        if (c.url) { const a = document.createElement("a"); a.href = c.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = label; td.append(a); }
+        else td.textContent = label;
+      } else td.textContent = v;
+      tr.append(td);
+    });
+    tbody.append(tr);
+  });
+
+  charts.forEach(c => c.destroy());
+  const labels = r.by_generation.map(g => g.label);
+  charts = [
+    bar("c-cards", labels, r.by_generation.map(g => g.cards), css("--accent"), v => v.toLocaleString()),
+    bar("c-value", labels, r.by_generation.map(g => g.value), css("--accent-2"), money0),
+  ];
+  $("results").style.display = "block";
+  $("results").scrollIntoView({behavior: "smooth"});
+}
+
+$("pick").onclick = () => $("file").click();
+$("file").onchange = e => e.target.files[0] && upload(e.target.files[0]);
+const drop = $("drop");
+["dragover", "dragenter"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => e.dataTransfer.files[0] && upload(e.dataTransfer.files[0]));
+</script>
+</body>
+</html>

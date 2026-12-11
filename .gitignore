@@ -1,0 +1,27 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+CLAUDE.md
+CLAUDE.local.md
+
+# Collection workbooks and reports (private)
+*.xlsx
+*.xlsm
+*.xls
+data/reports/
+
+# Price snapshot: rebuilt with tools/build_snapshot.py
+data/snapshot.json.gz
+
+# Logs and Python
+logs/
+*.log
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
