@@ -40,6 +40,14 @@ After uploading, you can ask questions about your cards. The default model is Qw
 
 The conversation is kept on the server in memory, so a restart clears it. Logs hold counts and timings only. Set `AGENT_LOG_CONTENT=1` to log questions and answers while debugging.
 
+## Sample checklist
+
+`web/sample/sample-checklist.xlsx` is what the "Try a sample collection" button uploads, and people can download it. It lists about 11,000 cards picked at random from the public catalog, favouring cheaper ones so the total looks like a real collection. It contains nothing from anyone's collection. To rebuild it after the catalog changes:
+
+```powershell
+.venv\Scripts\python tools\make_sample.py
+```
+
 ## Layout
 
 | Folder | Contents |

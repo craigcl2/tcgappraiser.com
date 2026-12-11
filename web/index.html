@@ -71,6 +71,8 @@
       <input type="file" id="file" accept=".xlsm,.xlsx" hidden>
       <button id="pick" type="button">Choose file</button>
     </div>
+    <p class="muted" style="margin: 12px 0 0">No checklist? <button id="sample" type="button" class="plain">Try a sample collection</button>
+      about 11,000 made-up cards, or <a href="/static/sample/sample-checklist.xlsx" download>download it</a> to see the format.</p>
     <div id="error" role="alert"></div>
   </div>
 
@@ -258,6 +260,11 @@ function render(r) {
 }
 
 $("forget").onclick = forget;
+$("sample").onclick = async () => {
+  const res = await fetch("/static/sample/sample-checklist.xlsx");
+  if (!res.ok) return showError("Couldn't load the sample.");
+  upload(new File([await res.blob()], "sample-checklist.xlsx"));
+};
 $("ask").onsubmit = e => { e.preventDefault(); askQuestion($("question").value); };
 $("clear").onclick = async () => { await fetch("/api/chat", {method: "DELETE"}); loadChat(); };
 load();
