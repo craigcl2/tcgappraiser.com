@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contact – TCG Appraiser</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --text: #1c2330; --muted: #5d6779; --line: #e3e6eb; --accent: #2f6fed; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #11151c; --card: #1a202a; --text: #e7ebf2; --muted: #9aa5b8; --line: #2a3240; --accent: #6b9bff; }
+  }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.05rem; margin: 28px 0 6px; }
+  p, li { margin: 6px 0; }
+  a { color: var(--accent); }
+  .muted { color: var(--muted); font-size: .9rem; }
+  label { display: block; margin-top: 14px; font-weight: 600; }
+  textarea, input[type=text] { width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px 10px; font: inherit;
+         color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  textarea { min-height: 150px; resize: vertical; }
+  button { margin-top: 14px; padding: 9px 18px; font: inherit; font-weight: 600; color: #fff; background: var(--accent);
+           border: 0; border-radius: 8px; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  #status { margin-top: 12px; }
+  .hp { position: absolute; left: -9999px; }
+</style>
+</head>
+<body>
+<main>
+  <p><a href="/">&larr; Back to TCG Appraiser</a></p>
+  <h1>Contact</h1>
+  <p class="muted">Feedback, bugs, a card that matched wrongly, ideas: all welcome. I read every message.</p>
+  <form id="form">
+    <label for="message">Message</label>
+    <textarea id="message" maxlength="2000" required></textarea>
+    <label for="reply">Your email, if you'd like a reply (optional)</label>
+    <input type="text" id="reply" maxlength="200" autocomplete="email">
+    <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input type="text" id="website" tabindex="-1" autocomplete="off"></div>
+    <p class="muted">Please don't include your card list or anything private. <a href="/privacy">What happens to messages</a>.</p>
+    <button type="submit" id="send">Send</button>
+    <div id="status" role="status"></div>
+  </form>
+</main>
+<script>
+document.getElementById("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const send = document.getElementById("send"), status = document.getElementById("status");
+  send.disabled = true; status.textContent = "Sending…";
+  try {
+    const r = await fetch("/api/feedback", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({message: document.getElementById("message").value,
+                            reply_to: document.getElementById("reply").value,
+                            website: document.getElementById("website").value})});
+    if (r.status === 204) {
+      status.textContent = "Thank you, your message was sent.";
+      document.getElementById("form").reset();
+      return;
+    }
+    let text = "Something went wrong. Please try again later.";
+    try { const d = await r.json(); if (typeof d.detail === "string") text = d.detail; } catch (_) {}
+    status.textContent = text;
+  } catch (_) {
+    status.textContent = "Couldn't reach the site. Please try again.";
+  }
+  send.disabled = false;
+});
+</script>
+</body>
+</html>

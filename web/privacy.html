@@ -29,7 +29,7 @@
   <p>The file you upload is read in memory and thrown away; it isn't saved. What the site saves is the list of cards you own, how many of each, and which TCGplayer card each one was matched to. It stays until you press "Delete my data", which removes it straight away. A nightly backup copy of saved cards is overwritten within seven days.</p>
 
   <h2>The cookie</h2>
-  <p>The site sets one cookie, <code>visitor</code>: a random number that lasts 30 days. It exists only so the site can find your saved cards when you come back, and so the daily limits can tell visitors apart. It isn't used for advertising and isn't shared. If you delete the cookie, you lose access to your saved cards until you upload again.</p>
+  <p>The site sets one cookie, <code>visitor</code>: a random number that lasts 30 days. It exists only so the site can find your saved cards when you come back, and so the daily limits (on questions, uploads and contact messages) can tell visitors apart. It isn't used for advertising and isn't shared. If you delete the cookie, you lose access to your saved cards until you upload again.</p>
 
   <h2>Chat</h2>
   <p>When you ask a question, the question and the card details needed to answer it (card names, quantities and prices from your saved list) are sent to Amazon Bedrock, part of Amazon Web Services, which runs the AI model. Amazon's terms apply to what it receives. The site keeps your conversation in its memory only: "New chat", a re-upload, deleting your data or a restart of the site clears it. Questions and answers aren't written to the site's logs.</p>
@@ -40,6 +40,9 @@
     <li>The server's system log records requests to the site, including the visitor's IP address. It is kept for about 30 days.</li>
     <li>Visit counts from Cloudflare Web Analytics, which counts page visits without cookies. Cloudflare says it doesn't track individual visitors across sites. These counts aren't linked to your saved cards.</li>
   </ul>
+
+  <h2>The contact form</h2>
+  <p>A message you send is saved with the time and the email address, if you give one. It isn't linked to your cookie or your saved cards, and the IP address isn't saved with it. I read the messages myself and delete them once they're dealt with.</p>
 
   <h2>Other companies</h2>
   <p>Apart from the visit counter above, the page loads nothing from other companies: its charts library is served from this site. Prices and card links come from TCGplayer, which this site isn't endorsed or certified by. Card names link to TCGplayer, which has its own policies.</p>

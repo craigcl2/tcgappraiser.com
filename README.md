@@ -136,6 +136,8 @@ It prints `active` and `{"ok":true}` when the site is up. Open <https://tcgappra
 
 **Visit counts.** Cloudflare Web Analytics (free, no cookies). In the Cloudflare dashboard, open Web Analytics, add the site `tcgappraiser.com` and copy the token from the snippet it shows. On the server add `SITE_ANALYTICS_TOKEN=<token>` to `/opt/tcgappraiser/.env` and restart the service; the front page then includes the counter. Leave it out to run without. `python tools/stats.py` (add `--remote` through the tunnel) shows per day how many visitors asked questions or uploaded, and the tokens used.
 
+**Feedback.** The contact page (`/contact`) saves messages in the database, with a daily limit per visitor (5) and overall (100). Read them with `python tools/feedback.py` (add `--remote` through the tunnel); `--delete <id>` removes one. After updating an existing database run `python tools/site_db.py migrate` (or `remote-init` on the server) to add the table.
+
 **Known gaps.**
 - Limits count visitors by cookie, not by address, so someone clearing cookies gets fresh per-visitor limits. The $1 a day chat cap and the 500 uploads a day cap still hold.
 - It runs as one process because chat conversations live in its memory.

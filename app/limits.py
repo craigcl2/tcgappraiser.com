@@ -27,7 +27,9 @@ def settings() -> dict:
             "price_in": _number("SITE_PRICE_IN_PER_M", 0.15), "price_out": _number("SITE_PRICE_OUT_PER_M", 0.60),
             "visitor_questions": int(_number("SITE_VISITOR_QUESTIONS", 30)),
             "visitor_uploads": int(_number("SITE_VISITOR_UPLOADS", 10)),
-            "daily_uploads": int(_number("SITE_DAILY_UPLOADS", 500))}
+            "daily_uploads": int(_number("SITE_DAILY_UPLOADS", 500)),
+            "visitor_feedback": int(_number("SITE_VISITOR_FEEDBACK", 5)),
+            "daily_feedback": int(_number("SITE_DAILY_FEEDBACK", 100))}
 
 
 def applies_to_chat(model: str) -> bool:
@@ -51,6 +53,16 @@ def take_upload(conn, visitor: str | None) -> None:
             ok = _bump(conn, visitor, "uploads", s["visitor_uploads"])
         if not ok:
             raise LimitReached("There have been too many uploads today. Please try again tomorrow.")
+
+
+def take_feedback(conn, visitor: str | None) -> None:
+    s = settings()
+    with conn.transaction():
+        ok = _bump(conn, "all", "feedback", s["daily_feedback"])
+        if ok and visitor:
+            ok = _bump(conn, visitor, "feedback", s["visitor_feedback"])
+        if not ok:
+            raise LimitReached("Too many messages have been sent today. Please try again tomorrow.")
 
 
 def spent(conn) -> float:

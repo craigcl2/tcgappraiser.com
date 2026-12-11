@@ -107,3 +107,21 @@ def test_the_page_loads_its_chart_library_from_itself(visitor):
     assert 'src="/static/chart.umd.min.js"' in c.get("/").text
     assert "cdnjs" not in c.get("/").text
     assert c.get("/static/chart.umd.min.js").status_code == 200
+
+
+def test_feedback_is_saved_limited_and_bots_are_ignored(visitor, site, monkeypatch):
+    import psycopg
+    c = visitor()
+    admin = lambda: psycopg.connect(site["admin"], autocommit=True)
+    with admin() as a:
+        a.execute("delete from app.feedback")
+    assert c.get("/contact").status_code == 200 and "Contact" in c.get("/contact").text
+    assert c.post("/api/feedback", json={"message": "Nice site", "reply_to": "me@example.com"}).status_code == 204
+    assert c.post("/api/feedback", json={"message": "   "}).status_code == 422
+    assert c.post("/api/feedback", json={"message": "hi", "reply_to": "not an email"}).status_code == 422
+    assert c.post("/api/feedback", json={"message": "x" * 2001}).status_code == 422
+    assert c.post("/api/feedback", json={"message": "buy now", "website": "http://spam"}).status_code == 204
+    with admin() as a:
+        assert a.execute("select message, reply_to from app.feedback").fetchall() == [("Nice site", "me@example.com")]
+    monkeypatch.setenv("SITE_VISITOR_FEEDBACK", "1")
+    assert c.post("/api/feedback", json={"message": "again"}).status_code == 429   # one a day each

@@ -33,3 +33,14 @@ create table if not exists app.usage_daily (
     primary key (day, who)
 );
 grant select, insert, update on app.usage_daily to app_writer;
+
+-- Feedback from the contact page. The writer can add messages but not read them; you read them as admin.
+alter table app.usage_daily add column if not exists feedback int not null default 0;
+create table if not exists app.feedback (
+    id       bigserial primary key,
+    sent_at  timestamptz not null default now(),
+    message  text not null,
+    reply_to text
+);
+grant insert on app.feedback to app_writer;
+grant usage on sequence app.feedback_id_seq to app_writer;

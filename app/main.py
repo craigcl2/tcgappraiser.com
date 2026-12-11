@@ -114,6 +114,31 @@ def delete_collection(request: Request):
     return response
 
 
+class Feedback(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    reply_to: str = Field(default="", max_length=200)
+    website: str = ""                       # a trap for bots: people never see or fill it
+
+
+@app.post("/api/feedback", status_code=204)
+def feedback(request: Request, note: Feedback):
+    message, reply_to = note.message.strip(), note.reply_to.strip()
+    if not message:
+        raise HTTPException(422, "Please write a message.")
+    if reply_to and ("@" not in reply_to or " " in reply_to):
+        raise HTTPException(422, "That doesn't look like an email address. Leave it empty if you'd rather not say.")
+    if note.website:
+        return Response(status_code=204)    # a bot: pretend it worked, keep nothing
+    user = _visitor(request) or str(uuid.uuid4())      # the cookie also lets the daily limit tell visitors apart
+    _limited(limits.take_feedback, user)
+    with _writer() as conn:
+        conn.execute("insert into app.feedback (message, reply_to) values (%s, %s)", (message, reply_to or None))
+    response = Response(status_code=204)
+    response.set_cookie(COOKIE, user, max_age=COOKIE_DAYS * 86400, httponly=True, samesite="strict",
+                        secure=request.url.scheme == "https")
+    return response
+
+
 class Question(BaseModel):
     message: str = Field(max_length=chat.MAX_QUESTION)
 
@@ -192,6 +217,11 @@ def index():
     if token.isalnum():
         html = html.replace("</body>", BEACON % token + "\n</body>")
     return HTMLResponse(html)
+
+
+@app.get("/contact")
+def contact():
+    return FileResponse(WEB_DIR / "contact.html")
 
 
 @app.get("/privacy")
