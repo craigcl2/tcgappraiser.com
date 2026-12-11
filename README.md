@@ -25,13 +25,26 @@ Then start the server and open <http://localhost:8000>:
 .venv\Scripts\python -m uvicorn app.main:app --port 8000
 ```
 
+## The site database
+
+The chat agent reads its own small PostgreSQL database: the card catalog, the newest day's prices and each user's cards. It needs the PostgreSQL server programs.
+
+```powershell
+.venv\Scripts\python tools\site_db.py init
+.venv\Scripts\python tools\site_db.py refresh
+```
+
+`init` runs once and writes the connection settings to `.env`. `refresh` copies the newest prices from your local price database, which it only reads. After a reboot, run `site_db.py start`.
+
+Run the tests with `.venv\Scripts\python -m pytest`.
+
 ## Layout
 
 | Folder | Contents |
 |---|---|
 | `app/` | the web server, the checklist matcher (a copy of the one in `tcgplayer-prices`) and the summary |
 | `web/` | the page |
-| `tools/` | builds the price snapshot |
+| `tools/` | builds the price snapshot and the site database |
 | `data/` | set mapping, match corrections and the snapshot |
 
 ## Not done yet
