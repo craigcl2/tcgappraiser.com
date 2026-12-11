@@ -88,3 +88,22 @@ def test_health_check_works_and_the_api_docs_are_off(visitor):
     c = visitor()
     assert c.get("/health").json() == {"ok": True}
     assert c.get("/docs").status_code == 404 and c.get("/openapi.json").status_code == 404
+
+
+def test_front_page_gets_the_visit_counter_only_when_a_token_is_set(visitor, monkeypatch):
+    c = visitor()
+    monkeypatch.delenv("SITE_ANALYTICS_TOKEN", raising=False)
+    assert "cloudflareinsights" not in c.get("/").text
+    monkeypatch.setenv("SITE_ANALYTICS_TOKEN", "abc123")
+    page = c.get("/").text
+    assert 'data-cf-beacon=\'{"token": "abc123"}\'' in page and page.count("</body>") == 1
+    monkeypatch.setenv("SITE_ANALYTICS_TOKEN", 'x"><script>')
+    assert "cloudflareinsights" not in c.get("/").text
+    assert "Privacy" in c.get("/privacy").text and 'href="/privacy"' in c.get("/").text
+
+
+def test_the_page_loads_its_chart_library_from_itself(visitor):
+    c = visitor()
+    assert 'src="/static/chart.umd.min.js"' in c.get("/").text
+    assert "cdnjs" not in c.get("/").text
+    assert c.get("/static/chart.umd.min.js").status_code == 200

@@ -134,6 +134,8 @@ It prints `active` and `{"ok":true}` when the site is up. Open <https://tcgappra
 
 **Backups.** The server writes a daily copy of the visitors' saved cards to `/var/backups/tcgappraiser` (one file per weekday). Prices are rebuilt from your laptop.
 
+**Visit counts.** Cloudflare Web Analytics (free, no cookies). In the Cloudflare dashboard, open Web Analytics, add the site `tcgappraiser.com` and copy the token from the snippet it shows. On the server add `SITE_ANALYTICS_TOKEN=<token>` to `/opt/tcgappraiser/.env` and restart the service; the front page then includes the counter. Leave it out to run without. `python tools/stats.py` (add `--remote` through the tunnel) shows per day how many visitors asked questions or uploaded, and the tokens used.
+
 **Known gaps.**
 - Limits count visitors by cookie, not by address, so someone clearing cookies gets fresh per-visitor limits. The $1 a day chat cap and the 500 uploads a day cap still hold.
 - It runs as one process because chat conversations live in its memory.

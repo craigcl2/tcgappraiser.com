@@ -21,6 +21,11 @@ if [ ! -f /root/pg-admin-password ]; then
     sudo -u postgres psql -qc "alter user postgres password '$(cat /root/pg-admin-password)'"
 fi
 
+# Keep the system log, which holds request lines with visitors' IP addresses, for 30 days.
+mkdir -p /etc/systemd/journald.conf.d
+printf '[Journal]\nMaxRetentionSec=30day\n' > /etc/systemd/journald.conf.d/retention.conf
+systemctl restart systemd-journald
+
 # Only SSH, HTTP and HTTPS are reachable. PostgreSQL listens on 127.0.0.1 only.
 ufw allow OpenSSH
 ufw allow 80/tcp

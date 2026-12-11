@@ -7,7 +7,7 @@ from pathlib import Path
 import psycopg
 from dotenv import dotenv_values
 from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -180,9 +180,23 @@ def health():
     return {"ok": True}
 
 
+BEACON = ('<script defer src="https://static.cloudflareinsights.com/beacon.min.js" '
+          'data-cf-beacon=\'{"token": "%s"}\'></script>')
+
+
 @app.get("/")
 def index():
-    return FileResponse(WEB_DIR / "index.html")
+    """The page, with Cloudflare's cookie-free visit counter added when SITE_ANALYTICS_TOKEN is set."""
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    token = os.environ.get("SITE_ANALYTICS_TOKEN", "").strip()
+    if token.isalnum():
+        html = html.replace("</body>", BEACON % token + "\n</body>")
+    return HTMLResponse(html)
+
+
+@app.get("/privacy")
+def privacy():
+    return FileResponse(WEB_DIR / "privacy.html")
 
 
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
