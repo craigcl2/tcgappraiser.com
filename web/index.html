@@ -51,9 +51,12 @@
   .msg.pending { color: var(--muted); }
   #examples { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
   button.plain { background: none; color: var(--accent); border: 1px solid var(--line); padding: 5px 12px; font-size: .9rem; }
-  #ask { display: flex; gap: 8px; }
-  #question { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line);
+  #ask, .row { display: flex; gap: 8px; }
+  #question, #query { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line);
               background: var(--bg); color: var(--text); font: inherit; }
+  tr.first td { border-top: 2px solid var(--line); }
+  #found-wrap td, #found-wrap th { vertical-align: top; }
+  @media (max-width: 560px) { #found-wrap table { font-size: .85rem; } #found-wrap td, #found-wrap th { padding: 6px 3px; } }
   #chat-error { color: #c0352b; margin-top: 8px; }
   footer { margin-top: 28px; color: var(--muted); font-size: .8rem; }
 </style>
@@ -61,10 +64,26 @@
 <body>
 <main>
   <h1>TCG Appraiser <span class="beta">BETA</span></h1>
-  <p class="lede">Upload your Pokémon TCG checklist and see what your collection is worth, using current TCGplayer market prices.
+  <p class="lede">Current TCGplayer prices for Pokémon cards, one at a time or for your whole collection.
     This is an early beta – matches and prices can be wrong, so treat the numbers as a guide.</p>
 
+  <div class="card">
+    <h2>Look up a card price</h2>
+    <form id="lookup" class="row">
+      <input id="query" autocomplete="off" maxlength="100" placeholder="Card name, set or number, e.g. base set blastoise" aria-label="Card to look up" required>
+      <button id="find" type="submit">Search</button>
+    </form>
+    <p class="muted" id="found-note" role="status" style="margin: 10px 0 0"></p>
+    <div class="table-wrap" id="found-wrap" hidden>
+      <table>
+        <thead><tr><th>Card</th><th>Printing</th><th class="num">Market</th><th class="num">Low</th></tr></thead>
+        <tbody id="found"></tbody>
+      </table>
+    </div>
+  </div>
+
   <div class="card" id="upload">
+    <h2>Have a whole collection?</h2>
     <div id="drop">
       <p><strong>Drop your checklist here</strong> or choose a file</p>
       <p class="muted">A MasterEmerald Pokémon TCG checklist workbook (.xlsm or .xlsx). The file itself isn't kept. The list of cards you own is saved so you can come back to it, and you can delete it at any time.</p>
@@ -265,6 +284,45 @@ function render(r) {
   ];
   $("results").style.display = "block";
 }
+
+// One row per printing; the card and set are written on its first row only.
+async function lookUp(query) {
+  const note = $("found-note"), body = $("found");
+  $("find").disabled = true; note.textContent = "Searching…"; body.innerHTML = ""; $("found-wrap").hidden = true;
+  try {
+    const res = await fetch("/api/price", {method: "POST", headers: {"Content-Type": "application/json"},
+                                           body: JSON.stringify({query})});
+    const found = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(typeof found.detail === "string" ? found.detail : "Something went wrong.");
+    if (!found.cards.length) { note.textContent = "No card matched. Try the card name alone, or add the set or card number."; return; }
+    found.cards.forEach(c => {
+      const printings = c.printings.length ? c.printings : [{printing: "No current price"}];
+      printings.forEach((p, i) => {
+        const tr = document.createElement("tr");
+        if (!i) tr.className = "first";
+        const label = c.name + (c.number ? " " + c.number : "");
+        [i ? "" : label, p.printing, p.market, p.low].forEach((v, j) => {
+          const td = document.createElement("td");
+          if (j >= 2) { td.className = "num"; td.textContent = v == null ? "–" : money(v); }
+          else if (j === 0 && v) {
+            const name = document.createElement(c.url ? "a" : "span");
+            if (c.url) { name.href = c.url; name.target = "_blank"; name.rel = "noopener"; }
+            name.textContent = v;
+            const set = document.createElement("div"); set.className = "muted"; set.textContent = c.set;
+            td.append(name, set);
+          } else td.textContent = v;
+          tr.append(td);
+        });
+        body.append(tr);
+      });
+    });
+    $("found-wrap").hidden = false;
+    note.textContent = `Prices as of ${found.price_date}, not broken down by condition.` +
+      (found.more ? " More cards match; add the set or card number to narrow it down." : "");
+  } catch (e) { note.textContent = e.message; }
+  finally { $("find").disabled = false; }
+}
+$("lookup").onsubmit = e => { e.preventDefault(); lookUp($("query").value); };
 
 $("forget").onclick = forget;
 $("sample").onclick = async () => {

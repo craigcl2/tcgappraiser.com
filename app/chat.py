@@ -68,13 +68,18 @@ def trim(history: list) -> list:
     return history[:1] + history[starts[0]:] if starts else history[:1]
 
 
-def _context(url: str, user_id: str, price_date: str) -> ToolContext:
+def catalog(conn, url: str, price_date: str) -> Catalog:
+    """Card names for searching, loaded once per database and price date."""
     global _catalog
-    conn = connect(url)
     key = (url, price_date)
     if not _catalog or _catalog[0] != key:
         _catalog = (key, Catalog.from_connection(conn))
-    return ToolContext(conn, _catalog[1], Scope.for_user(user_id))
+    return _catalog[1]
+
+
+def _context(url: str, user_id: str, price_date: str) -> ToolContext:
+    conn = connect(url)
+    return ToolContext(conn, catalog(conn, url, price_date), Scope.for_user(user_id))
 
 
 class ModelUnavailable(Exception):

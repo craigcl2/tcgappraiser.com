@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import chat, limits, store
+from . import chat, limits, lookup, store
 from .analyze import Prices, check_workbook, match
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -112,6 +112,16 @@ def delete_collection(request: Request):
         chat.conversations.clear(user)
     response.delete_cookie(COOKIE)
     return response
+
+
+class Search(BaseModel):
+    query: str = Field(min_length=1, max_length=lookup.MAX_QUERY)
+
+
+@app.post("/api/price")      # POST, so that what people search for stays out of the server's request log
+def price(search: Search):
+    with _reader() as conn:
+        return lookup.find(conn, _url("SITE_DATABASE_URL"), search.query)
 
 
 class Feedback(BaseModel):

@@ -138,6 +138,8 @@ It prints `active` and `{"ok":true}` when the site is up. Open <https://tcgappra
 
 **Feedback.** The contact page (`/contact`) saves messages in the database, with a daily limit per visitor (5) and overall (100). Read them with `python tools/feedback.py` (add `--remote` through the tunnel); `--delete <id>` removes one. After updating an existing database run `python tools/site_db.py migrate` (or `remote-init` on the server) to add the table.
 
+**Price lookup.** The search box at the top of the page (`/api/price`) uses the agent's card search on the site database. It calls no model and saves nothing.
+
 **Known gaps.**
 - Limits count visitors by cookie, not by address, so someone clearing cookies gets fresh per-visitor limits. The $1 a day chat cap and the 500 uploads a day cap still hold.
 - It runs as one process because chat conversations live in its memory.
