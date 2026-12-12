@@ -49,7 +49,7 @@
   .msg.you { align-self: flex-end; background: var(--accent); color: #fff; }
   .msg.agent { align-self: flex-start; border: 1px solid var(--line); }
   .msg.pending { color: var(--muted); }
-  #examples { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  #examples, .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
   button.plain { background: none; color: var(--accent); border: 1px solid var(--line); padding: 5px 12px; font-size: .9rem; }
   #ask, .row { display: flex; gap: 8px; }
   #question, #query { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line);
@@ -69,8 +69,15 @@
 
   <div class="card">
     <h2>Look up a card price</h2>
+    <p class="muted" style="margin: 0 0 8px">Type a card name, and add the set or card number to narrow it down. Or try one:</p>
+    <div id="searches" class="chips">
+      <button type="button" class="plain">base set blastoise</button>
+      <button type="button" class="plain">charizard 4/102</button>
+      <button type="button" class="plain">pikachu jungle</button>
+      <button type="button" class="plain">umbreon neo discovery</button>
+    </div>
     <form id="lookup" class="row">
-      <input id="query" autocomplete="off" maxlength="100" placeholder="Card name, set or number, e.g. base set blastoise" aria-label="Card to look up" required>
+      <input id="query" autocomplete="off" maxlength="100" placeholder="Card name, set or number" aria-label="Card to look up" required>
       <button id="find" type="submit">Search</button>
     </form>
     <p class="muted" id="found-note" role="status" style="margin: 10px 0 0"></p>
@@ -323,6 +330,11 @@ async function lookUp(query) {
   finally { $("find").disabled = false; }
 }
 $("lookup").onsubmit = e => { e.preventDefault(); lookUp($("query").value); };
+document.querySelectorAll("#searches button").forEach(b => b.onclick = () => {
+  if ($("find").disabled) return;
+  $("query").value = b.textContent;
+  lookUp(b.textContent);
+});
 
 $("forget").onclick = forget;
 $("sample").onclick = async () => {
