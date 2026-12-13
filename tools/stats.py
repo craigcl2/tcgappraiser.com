@@ -26,7 +26,8 @@ def main() -> None:
         url = url.replace("/postgres", "/tcg_site")
     with psycopg.connect(url) as conn:
         rows = conn.execute("""
-            select day, count(*) filter (where who <> 'all'), coalesce(sum(questions) filter (where who <> 'all'), 0),
+            select day, count(*) filter (where who <> 'all' and who not like 'addr:%%'),
+                   coalesce(sum(questions) filter (where who <> 'all' and who not like 'addr:%%'), 0),
                    coalesce(sum(uploads) filter (where who <> 'all'), 0),
                    coalesce(sum(tokens_in) filter (where who = 'all'), 0), coalesce(sum(tokens_out) filter (where who = 'all'), 0)
             from app.usage_daily where day > (now() at time zone 'America/Los_Angeles')::date - %s

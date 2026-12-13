@@ -1,4 +1,4 @@
-"""TCG Appraiser web app: the page, saving, showing and deleting a visitor's cards, and chat about them."""
+"""TCG Appraiser web app: the page, chat, price search, and saving, showing and deleting a visitor's cards."""
 import io
 import os
 import uuid
@@ -63,6 +63,11 @@ def _visitor(request: Request) -> str | None:
         return None
 
 
+def _remember(request: Request, response: Response, user: str) -> None:
+    response.set_cookie(COOKIE, user, max_age=COOKIE_DAYS * 86400, httponly=True, samesite="strict",
+                        secure=request.url.scheme == "https")
+
+
 @app.post("/api/appraise")
 def appraise(request: Request, response: Response, file: UploadFile = File(...)):
     user = _visitor(request) or str(uuid.uuid4())
@@ -85,8 +90,7 @@ def appraise(request: Request, response: Response, file: UploadFile = File(...))
     with _writer() as conn:
         store.save(conn, user, rows)
     chat.conversations.clear(user)          # earlier answers were about the old cards
-    response.set_cookie(COOKIE, user, max_age=COOKIE_DAYS * 86400, httponly=True, samesite="strict",
-                        secure=request.url.scheme == "https")
+    _remember(request, response, user)
     with _reader() as conn:
         return store.summary(conn, user)
 
@@ -144,8 +148,7 @@ def feedback(request: Request, note: Feedback):
     with _writer() as conn:
         conn.execute("insert into app.feedback (message, reply_to) values (%s, %s)", (message, reply_to or None))
     response = Response(status_code=204)
-    response.set_cookie(COOKIE, user, max_age=COOKIE_DAYS * 86400, httponly=True, samesite="strict",
-                        secure=request.url.scheme == "https")
+    _remember(request, response, user)
     return response
 
 
@@ -153,48 +156,51 @@ class Question(BaseModel):
     message: str = Field(max_length=chat.MAX_QUESTION)
 
 
-def _chat_user(request: Request) -> tuple[str, str]:
-    """(user id, price date) for a visitor who has saved cards."""
-    user = _visitor(request)
-    if user:
-        with _reader() as conn:
-            day = store.price_date_if_saved(conn, user)
-        if day:
-            return user, day
-    raise HTTPException(409, "Upload your checklist first.")
+def _price_date(conn) -> str:
+    day = store.price_date(conn)
+    if not day:
+        raise HTTPException(503, "Prices aren't loaded yet. Please try again later.")
+    return day
 
 
 @app.get("/api/chat")
 def chat_so_far(request: Request):
-    user, day = _chat_user(request)
+    """Open to everyone. Looking at the page sets no cookie; asking a question does."""
+    user = _visitor(request)
+    with _reader() as conn:
+        day, owner = _price_date(conn), bool(user) and store.has_cards(conn, user)
     hosted = limits.applies_to_chat(chat.model())
-    return {"price_date": day, "model": chat.model(), "examples": chat.EXAMPLES,
-            "max_length": chat.MAX_QUESTION, "messages": chat.conversations.get(user).shown,
+    return {"price_date": day, "model": chat.model(), "examples": chat.OWNER_EXAMPLES if owner else chat.EXAMPLES,
+            "max_length": chat.MAX_QUESTION, "messages": chat.conversations.get(user).shown if user else [],
             "resting": hosted and _limited(lambda conn: limits.resting(conn)),
-            "left": _limited(limits.questions_left, user) if hosted else None}
+            "left": _limited(limits.questions_left, user or "") if hosted else None}
 
 
 @app.post("/api/chat")
-def ask(request: Request, question: Question):
-    user, day = _chat_user(request)
+def ask(request: Request, response: Response, question: Question):
     text = question.message.strip()
     if not text:
         raise HTTPException(422, "Type a question first.")
+    user = _visitor(request) or str(uuid.uuid4())
+    address = limits.address_id(request.client.host if request.client else None)
+    with _reader() as conn:
+        day = _price_date(conn)
     talk = chat.conversations.get(user)
     if not talk.lock.acquire(blocking=False):
         raise HTTPException(409, "Still answering your last question.")
     hosted = limits.applies_to_chat(chat.model())
     try:
         if hosted:
-            _limited(limits.take_question, user)
+            _limited(limits.take_question, user, address)
         try:
             answer, (tokens_in, tokens_out) = chat.ask(_url("SITE_DATABASE_URL"), user, day, talk, text)
         except chat.ModelUnavailable as e:
             if hosted:
-                _limited(limits.give_back_question, user)
+                _limited(limits.give_back_question, user, address)
             raise HTTPException(502, str(e))
         if hosted:
             _limited(limits.record_tokens, user, tokens_in, tokens_out)
+        _remember(request, response, user)
         return {"answer": answer, "left": _limited(limits.questions_left, user) if hosted else None}
     finally:
         talk.lock.release()

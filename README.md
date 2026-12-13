@@ -1,6 +1,6 @@
 # tcgappraiser.com
 
-Upload a Pokémon TCG checklist workbook and see what the collection is worth. Early beta, runs locally.
+Ask about Pokémon cards in plain English, look up current prices, or upload a Pokémon TCG checklist workbook and see what the collection is worth. Early beta, live at <https://tcgappraiser.com>.
 
 > This product uses TCGplayer data but is not endorsed or certified by TCGplayer.
 
@@ -36,7 +36,7 @@ Run the tests with `.venv\Scripts\python -m pytest`.
 
 ## Chat
 
-After uploading, you can ask questions about your cards. The default model is Qwen3.5 9B in [Ollama](https://ollama.com) on this machine, so Ollama has to be running. Set `SITE_CHAT_MODEL` in `.env` to use another, for example `bedrock:qwen.qwen3-32b` (which also needs `AWS_BEARER_TOKEN_BEDROCK` and `AWS_REGION`).
+Anyone can ask about Pokémon cards without uploading. After uploading, they can also ask about their own cards. Off-topic questions get a fixed reply; that check is in the agent (`topic.py`). The default model is Qwen3.5 9B in [Ollama](https://ollama.com) on this machine, so Ollama has to be running. Set `SITE_CHAT_MODEL` in `.env` to use another, for example `bedrock:qwen.qwen3-32b` (which also needs `AWS_BEARER_TOKEN_BEDROCK` and `AWS_REGION`).
 
 The conversation is kept on the server in memory, so a restart clears it. Logs hold counts and timings only. Set `AGENT_LOG_CONTENT=1` to log questions and answers while debugging.
 
@@ -48,11 +48,12 @@ So that someone hammering the site can't run up the bill. Counts are kept in the
 |---|---|---|
 | `SITE_DAILY_BUDGET_USD` | 1 | Chat for everyone, worked out from the tokens the hosted model reports. When it is spent, chat rests until tomorrow; uploads and results keep working. |
 | `SITE_VISITOR_QUESTIONS` | 30 | Questions per visitor per day |
+| `SITE_ADDRESS_QUESTIONS` | 100 | Questions per internet address per day, so a script that drops its cookie can't spend the whole budget. Several people can share an address, so it is higher than the visitor limit. |
 | `SITE_VISITOR_UPLOADS` | 10 | Uploads per visitor per day |
 | `SITE_DAILY_UPLOADS` | 500 | Uploads for everyone, including visitors with no cookie |
 | `SITE_PRICE_IN_PER_M`, `SITE_PRICE_OUT_PER_M` | 0.15, 0.60 | Dollars per million tokens for Qwen3 32B on Bedrock. From third-party listings, not checked against AWS's own page. |
 
-The chat limits apply only to hosted models; a local model costs nothing. At about 3,000 tokens in and 200 out, one question costs roughly $0.0006, so $1 is around 1,800 questions. The limits don't use the visitor's address yet; that comes with hosting.
+The chat limits apply only to hosted models; a local model costs nothing. At 5,000 to 7,000 tokens in and 150 out, one question costs roughly $0.001, so $1 is around 1,000 questions. An off-topic question costs far less, about 300 tokens. Addresses are saved only as a scrambled stand-in, made with a key that is never stored, so a restart also resets the per-address counts.
 
 ## Sample checklist
 
@@ -138,10 +139,10 @@ It prints `active` and `{"ok":true}` when the site is up. Open <https://tcgappra
 
 **Feedback.** The contact page (`/contact`) saves messages in the database, with a daily limit per visitor (5) and overall (100). Read them with `python tools/feedback.py` (add `--remote` through the tunnel); `--delete <id>` removes one. After updating an existing database run `python tools/site_db.py migrate` (or `remote-init` on the server) to add the table.
 
-**Price lookup.** The search box at the top of the page (`/api/price`) uses the agent's card search on the site database. It calls no model and saves nothing.
+**Price lookup.** The search box on the page (`/api/price`) uses the agent's card search on the site database. It calls no model and saves nothing.
 
 **Known gaps.**
-- Limits count visitors by cookie, not by address, so someone clearing cookies gets fresh per-visitor limits. The $1 a day chat cap and the 500 uploads a day cap still hold.
+- Someone with many internet addresses can still use up the $1 a day for chat. Uploads are limited by cookie only, plus 500 a day for everyone.
 - It runs as one process because chat conversations live in its memory.
 - While the nightly copy runs, the catalog is locked for a few seconds to a minute and requests wait.
 - Memory: on the development machine the site process peaked at 234 MB after a 25,000-card checklist upload, several sample uploads and chat. That is Windows, not the server, and PostgreSQL and the system need memory too, so start on 2 GB with the swap file and look again after some real use.

@@ -54,13 +54,15 @@ def delete(conn, user_id: str) -> None:
         _delete(conn, user_id)
 
 
-def price_date_if_saved(conn, user_id: str) -> str | None:
-    """The newest price date, or None if this user has no saved cards."""
+def price_date(conn) -> str | None:
+    """The newest price date, or None before the first price copy."""
+    day = conn.execute("select max(price_date) from tcgplayer.import_runs where status = 'succeeded'").fetchone()[0]
+    return str(day) if day else None
+
+
+def has_cards(conn, user_id: str) -> bool:
     with _as_user(conn, user_id):
-        saved, day = conn.execute(
-            "select exists (select 1 from app.holdings where user_id = %s), "
-            "(select max(price_date) from tcgplayer.import_runs where status = 'succeeded')", (user_id,)).fetchone()
-    return str(day) if saved else None
+        return conn.execute("select exists (select 1 from app.holdings where user_id = %s)", (user_id,)).fetchone()[0]
 
 
 def summary(conn, user_id: str) -> dict | None:

@@ -4,7 +4,7 @@ from json import loads as decode
 import psycopg
 import pytest
 
-from app import chat
+from app import chat, main
 from collection_agent import loop
 from tests.test_collections import checklist, upload
 
@@ -27,10 +27,14 @@ def model(monkeypatch, tmp_path):
     def post(url, json=None, **kwargs):
         messages = json["messages"]
         seen.append([dict(m) for m in messages])
+        if not json["tools"]:                                      # the agent's topic check
+            return Reply({"role": "assistant", "content": "ON"})
         if messages[-1]["role"] != "tool":
             return Reply({"role": "assistant", "content": "",
                           "tool_calls": [{"function": {"name": "get_collection_value", "arguments": {}}}]})
-        value = decode(messages[-1]["content"])["market_value_usd"]
+        value = decode(messages[-1]["content"]).get("market_value_usd")
+        if value is None:
+            return Reply({"role": "assistant", "content": "Upload your checklist first."})
         return Reply({"role": "assistant", "content": f"It is worth ${value:.2f}."})
 
     monkeypatch.setattr(loop.httpx, "post", post)
@@ -45,11 +49,24 @@ def ask(client, text):
     return client.post("/api/chat", json={"message": text})
 
 
-def test_chat_needs_an_upload(visitor, model):
+def test_chat_works_without_an_upload(visitor, model):
     stranger = visitor()
-    assert ask(stranger, "What is it worth?").status_code == 409
-    assert stranger.get("/api/chat").status_code == 409
-    assert not model
+    page = stranger.get("/api/chat")
+    assert page.json()["messages"] == [] and page.json()["examples"] == chat.EXAMPLES
+    assert not stranger.cookies                                   # looking sets no cookie
+    first = ask(stranger, "How many cards are there?")
+    assert first.status_code == 200 and stranger.cookies.get("visitor")
+    assert len(stranger.get("/api/chat").json()["messages"]) == 2              # asking does, so the chat continues
+    upload(stranger, checklist(("Fakemon", "1/2", 1)))
+    assert stranger.get("/api/chat").json()["examples"] == chat.OWNER_EXAMPLES
+
+
+def test_an_off_topic_question_is_declined(visitor, model, monkeypatch):
+    monkeypatch.setattr(loop.topic, "is_off", lambda reply: True)
+    a = visitor()
+    assert "only help with Pok" in ask(a, "Write me a sonnet").json()["answer"]
+    assert "sonnet" not in str(chat.conversations.get(a.cookies["visitor"]).history)
+    assert len(model) == 1                                        # the topic check, and no call to answer it
 
 
 def test_each_visitor_has_their_own_conversation(visitor, model):
@@ -113,7 +130,11 @@ def hosted(site, model, monkeypatch):
     def reply(model_id, messages, specs, timeout):
         if fail:
             raise RuntimeError("down")
-        if messages[-1]["role"] != "tool":
+        if not specs:
+            out = {"role": "assistant", "content": "ON"}
+        elif "error" in messages[-1]["content"]:
+            out = {"role": "assistant", "content": "Upload your checklist first."}
+        elif messages[-1]["role"] != "tool":
             out = {"role": "assistant", "content": "",
                    "tool_calls": [{"id": "1", "function": {"name": "get_collection_value", "arguments": "{}"}}]}
         else:
@@ -137,6 +158,23 @@ def test_a_visitor_gets_a_daily_number_of_questions(visitor, hosted, monkeypatch
     assert ask(b, "mine").status_code == 200                      # one visitor's limit isn't another's
 
 
+def test_dropping_the_cookie_does_not_reset_the_count(visitor, hosted, monkeypatch, site):
+    monkeypatch.setenv("SITE_ADDRESS_QUESTIONS", "3")
+    monkeypatch.setattr(main.limits, "address_id", lambda a, real=main.limits.address_id: real("203.0.113.9"))
+    assert [ask(visitor(), "q").status_code for _ in range(4)] == [200, 200, 200, 429]      # a new cookie each time
+    monkeypatch.setattr(main.limits, "address_id", lambda a: None)
+    assert ask(visitor(), "q").status_code == 200
+    with psycopg.connect(site["admin"]) as c:
+        assert "203.0.113" not in str(c.execute("select who from app.usage_daily").fetchall())
+
+
+def test_address_ids():
+    f = main.limits.address_id
+    assert f("203.0.113.9") == f("::ffff:203.0.113.9") != f("203.0.113.10")
+    assert f("2001:db8:1:2::5") == f("2001:db8:1:2:ffff::9") != f("2001:db8:1:3::5")        # one home, one count
+    assert f("testclient") is None and f(None) is None
+
+
 def test_chat_rests_when_the_days_budget_is_spent(visitor, hosted, monkeypatch):
     monkeypatch.setenv("SITE_PRICE_IN_PER_M", "1000")             # each model call now costs $1
     monkeypatch.setenv("SITE_PRICE_OUT_PER_M", "0")
@@ -145,7 +183,7 @@ def test_chat_rests_when_the_days_budget_is_spent(visitor, hosted, monkeypatch):
     upload(a, checklist(("Fakemon", "1/2", 1)))
     upload(b, checklist(("Fakemon", "1/2", 1)))
     assert not a.get("/api/chat").json()["resting"]
-    assert ask(a, "first").status_code == 200                     # two calls: $2 spent
+    assert ask(a, "first").status_code == 200                     # at least $1 spent
     assert a.get("/api/chat").json()["resting"] and b.get("/api/chat").json()["resting"]
     assert "resting" in ask(b, "second").json()["detail"] and ask(b, "second").status_code == 429
     assert upload(b, checklist(("Mockachu", "2/2", 1))).status_code == 200      # the rest of the site still works

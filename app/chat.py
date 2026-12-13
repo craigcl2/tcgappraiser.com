@@ -1,4 +1,4 @@
-"""Chat about one visitor's saved cards.
+"""Chat about Pokemon cards in general and, once a visitor has uploaded, about their own.
 
 The conversation lives here on the server; the browser sends only the new question, so it can't
 invent earlier answers or tool results. It is held in memory and ends when the server restarts.
@@ -18,8 +18,10 @@ MAX_QUESTION = 500            # characters
 KEEP_EXCHANGES = 6            # earlier question/answer rounds the model still sees ...
 KEEP_CHARS = 16000            # ... as long as they fit the model's context
 MAX_CONVERSATIONS = 200
-EXAMPLES = ["What is my collection worth?", "What are my 5 most expensive cards?",
-            "What would it cost to finish Jungle?", "How much is Base Set Charizard?"]
+EXAMPLES = ["What are the 10 most expensive Pokémon cards?", "How many Pokémon cards are there?",
+            "What does shadowless mean?", "What would a complete Jungle set cost?"]
+OWNER_EXAMPLES = ["What is my collection worth?", "What are my 5 most expensive cards?",
+                  "What would it cost to finish Jungle?", "What are the 10 most expensive Pokémon cards?"]
 UNAVAILABLE = "The model isn't available right now."
 
 # Spreadsheet contents stay out of the logs unless asked for while debugging.

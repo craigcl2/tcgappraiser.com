@@ -1,16 +1,36 @@
 """Daily limits, so that a visitor who slams the site can't run up the bill.
 
 Chat has a spending budget for everyone (default $1 a day), worked out from the tokens the hosted model
-reports, and a question limit per visitor. Uploads have a limit for everyone and per visitor. The day
+reports, and a question limit per visitor and per internet address. Anyone can chat without uploading, so the
+cookie alone would not stop a script that throws it away. Uploads have a limit for everyone and per visitor. The day
 runs on Pacific time. Counts live in the database, so restarting the server doesn't reset them.
 Local models cost nothing, so the chat limits apply only to hosted ones.
 """
+import hashlib
+import ipaddress
 import os
+import secrets
 
 from collection_agent import bedrock
 
 ZONE = "America/Los_Angeles"
 TODAY = f"(now() at time zone '{ZONE}')::date"
+
+
+# Addresses are counted under a scrambled name that can't be turned back into the address: the key is made
+# up when the site starts and never saved. A restart gives everyone a fresh per-address count.
+_KEY = secrets.token_bytes(32)
+
+
+def address_id(address: str | None) -> str | None:
+    """A stand-in for a visitor's internet address, or None if there isn't a usable one."""
+    try:
+        ip = ipaddress.ip_address(address or "")
+    except ValueError:
+        return None
+    if ip.version == 6:
+        ip = ip.ipv4_mapped or ipaddress.ip_network(f"{ip}/64", strict=False).network_address  # one home has a whole /64
+    return "addr:" + hashlib.blake2b(str(ip).encode(), key=_KEY, digest_size=12).hexdigest()
 
 
 class LimitReached(Exception):
@@ -26,6 +46,7 @@ def settings() -> dict:
             # Qwen3 32B on Bedrock, per million tokens. From third-party listings, not checked against AWS.
             "price_in": _number("SITE_PRICE_IN_PER_M", 0.15), "price_out": _number("SITE_PRICE_OUT_PER_M", 0.60),
             "visitor_questions": int(_number("SITE_VISITOR_QUESTIONS", 30)),
+            "address_questions": int(_number("SITE_ADDRESS_QUESTIONS", 100)),   # several people can share one
             "visitor_uploads": int(_number("SITE_VISITOR_UPLOADS", 10)),
             "daily_uploads": int(_number("SITE_DAILY_UPLOADS", 500)),
             "visitor_feedback": int(_number("SITE_VISITOR_FEEDBACK", 5)),
@@ -80,18 +101,21 @@ def questions_left(conn, visitor: str) -> int:
     return max(0, settings()["visitor_questions"] - (row[0] if row else 0))
 
 
-def take_question(conn, visitor: str) -> None:
+def take_question(conn, visitor: str, address: str | None = None) -> None:
     s = settings()
     if resting(conn):
         raise LimitReached("Chat has reached its daily limit for everyone and is resting until tomorrow. "
-                           "Your cards and totals still work.")
-    if not _bump(conn, visitor, "questions", s["visitor_questions"]):
-        raise LimitReached(f"You've used your {s['visitor_questions']} questions for today. Please try again tomorrow.")
+                           "Price search and uploads still work.")
+    with conn.transaction():
+        if not _bump(conn, visitor, "questions", s["visitor_questions"]):
+            raise LimitReached(f"You've used your {s['visitor_questions']} questions for today. Please try again tomorrow.")
+        if address and not _bump(conn, address, "questions", s["address_questions"]):
+            raise LimitReached("There have been too many questions from your network today. Please try again tomorrow.")
 
 
-def give_back_question(conn, visitor: str) -> None:
+def give_back_question(conn, visitor: str, address: str | None = None) -> None:
     conn.execute(f"update app.usage_daily set questions = greatest(questions - 1, 0) "
-                 f"where day = {TODAY} and who = %s", (visitor,))
+                 f"where day = {TODAY} and who = any(%s)", ([w for w in (visitor, address) if w],))
 
 
 def record_tokens(conn, visitor: str, tokens_in: int, tokens_out: int) -> None:
