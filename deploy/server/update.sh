@@ -13,6 +13,17 @@ chown tcg:tcg "$APP/.env"
 "$APP/venv/bin/pip" install -q --upgrade pip
 "$APP/venv/bin/pip" install -q -r "$APP/app/requirements.txt"
 
+# The agent's version number doesn't change between commits, so pip would keep an old copy.
+# Always reinstall it, then check that the installed commit is the pinned one.
+AGENT=$(tr -d '\r' < "$APP/app/requirements.txt" | grep '^collection-agent @ ')
+"$APP/venv/bin/pip" install -q --no-deps --force-reinstall "$AGENT"
+PINNED=${AGENT##*@}
+INSTALLED=$("$APP/venv/bin/python" -c 'import json
+from importlib.metadata import distribution
+print(json.loads(distribution("collection-agent").read_text("direct_url.json"))["vcs_info"]["commit_id"])')
+[[ "$INSTALLED" == "$PINNED"* ]] || { echo "Wrong agent installed: have $INSTALLED, want $PINNED. The site was not restarted."; exit 1; }
+echo "Agent $PINNED installed"
+
 install -m 644 "$APP/app/deploy/server/tcgappraiser.service" /etc/systemd/system/tcgappraiser.service
 sed "s/__DOMAIN__/$DOMAIN/g" "$APP/app/deploy/server/Caddyfile" > /etc/caddy/Caddyfile
 systemctl daemon-reload
