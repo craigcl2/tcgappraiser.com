@@ -21,7 +21,7 @@ KEEP_CHARS = 16000            # ... as long as they fit the model's context
 MAX_CONVERSATIONS = 200
 MAX_PICTURES = 6              # example cards under one answer
 EXAMPLES = ["What are the 10 most expensive Pokémon cards?", "How many Pokémon cards are there?",
-            "What does shadowless mean?", "What would a complete Jungle set cost?"]
+            "How much is a full Jungle set?"]
 OWNER_EXAMPLES = ["What is my collection worth?", "What are my 5 most expensive cards?",
                   "What would it cost to finish Jungle?", "What are the 10 most expensive Pokémon cards?"]
 UNAVAILABLE = "The model isn't available right now."

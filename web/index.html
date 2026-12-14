@@ -54,7 +54,8 @@
   .pics img { display: block; width: 100%; aspect-ratio: 5/7; object-fit: contain; }
   .pics figcaption { margin-top: 4px; font-size: .8rem; line-height: 1.35; color: var(--muted); }
   .more { margin: 12px 0 0; }
-  .more a, footer a { color: var(--accent); }
+  .muted a, footer a { color: var(--accent); }
+  footer p { margin: 0 0 8px; }
   button.link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; font-size: inherit; }
   #examples, .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
   button.plain { background: none; color: var(--accent); border: 1px solid var(--line); padding: 5px 12px; font-size: .9rem; }
@@ -86,9 +87,6 @@
     </form>
     <div id="chat-error" role="alert"></div>
     <p class="muted more"><a href="/glossary">See all card terms</a>, with pictures</p>
-    <p class="muted more">Chats are saved for 30 days to improve the site. You can delete yours at any time:
-      <button id="erase" type="button" class="link">Delete my chats</button> &middot; <a href="/privacy">Privacy</a>
-      <span id="erased" role="status" style="display: block"></span></p>
   </div>
 
   <div class="card" id="upload">
@@ -152,6 +150,9 @@
   </div>
 
   <footer>
+    <p>Chats are saved for 30 days to improve the site. You can delete yours at any time:
+      <button id="erase" type="button" class="link">Delete my chats</button>
+      <span id="erased" role="status"></span></p>
     This product uses TCGplayer data but is not endorsed or certified by TCGplayer. Card names link to their TCGplayer pages.
     Checklist format by MasterEmerald.
     <br>&copy; 2026 Craig Clayton &middot; <a href="/glossary">Card terms</a> &middot; <a href="/contact">Contact</a> &middot; <a href="/privacy">Privacy</a>
