@@ -55,6 +55,7 @@
   .pics figcaption { margin-top: 4px; font-size: .8rem; line-height: 1.35; color: var(--muted); }
   .more { margin: 12px 0 0; }
   .more a, footer a { color: var(--accent); }
+  button.link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; font-size: inherit; }
   #examples, .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
   button.plain { background: none; color: var(--accent); border: 1px solid var(--line); padding: 5px 12px; font-size: .9rem; }
   #ask, .row { display: flex; gap: 8px; }
@@ -85,6 +86,9 @@
     </form>
     <div id="chat-error" role="alert"></div>
     <p class="muted more"><a href="/glossary">See all card terms</a>, with pictures</p>
+    <p class="muted more">Chats are saved for 30 days to improve the site. You can delete yours at any time:
+      <button id="erase" type="button" class="link">Delete my chats</button> &middot; <a href="/privacy">Privacy</a>
+      <span id="erased" role="status" style="display: block"></span></p>
   </div>
 
   <div class="card" id="upload">
@@ -260,8 +264,18 @@ async function askQuestion(text) {
   } finally { $("send").disabled = false; $("clear").disabled = false; }
 }
 
+async function eraseChats() {
+  if (!confirm("Delete all your saved chats? This also clears the chat on this page.")) return;
+  $("erased").textContent = "";
+  const res = await fetch("/api/chat/saved", {method: "DELETE"}).catch(() => null);
+  if (!res || !res.ok) { $("erased").textContent = "Couldn't delete them. Please try again."; return; }
+  const n = (await res.json()).deleted;
+  await loadChat();
+  $("erased").textContent = n ? `Deleted ${n} saved ${n === 1 ? "question" : "questions"}.` : "You have no saved chats.";
+}
+
 async function forget() {
-  if (!confirm("Delete your saved cards and this chat?")) return;
+  if (!confirm("Delete your saved cards and chats?")) return;
   const res = await fetch("/api/collection", {method: "DELETE"});
   if (!res.ok) return showError("Couldn't delete your data. Please try again.");
   charts.forEach(c => c.destroy()); charts = [];
@@ -363,6 +377,7 @@ document.querySelectorAll("#searches button").forEach(b => b.onclick = () => {
 });
 
 $("forget").onclick = forget;
+$("erase").onclick = eraseChats;
 $("sample").onclick = async () => {
   const res = await fetch("/static/sample/sample-checklist.xlsx");
   if (!res.ok) return showError("Couldn't load the sample.");

@@ -218,7 +218,7 @@ def test_a_local_model_is_not_limited(visitor, model, monkeypatch):
 
 def test_a_term_comes_with_its_example_cards(visitor, model, monkeypatch):
     def run(terms, stopped="answered"):
-        return lambda *a, **k: {"answer": "No shadow.", "stopped": stopped, "terms": terms, "tokens": (0, 0),
+        return lambda *a, **k: {"answer": "No shadow.", "stopped": stopped, "terms": terms, "tokens": (0, 0), "tools_used": [],
                                 "messages": [], "amounts": set()}
     a = visitor()
     monkeypatch.setattr(chat, "run_agent", run(["shadowless"]))

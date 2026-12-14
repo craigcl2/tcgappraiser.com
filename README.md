@@ -38,7 +38,7 @@ Run the tests with `.venv\Scripts\python -m pytest`.
 
 Anyone can ask about Pokémon cards without uploading. After uploading, they can also ask about their own cards. Off-topic questions get a fixed reply; that check is in the agent (`topic.py`). The default model is Qwen3.5 9B in [Ollama](https://ollama.com) on this machine, so Ollama has to be running. Set `SITE_CHAT_MODEL` in `.env` to use another, for example `bedrock:qwen.qwen3-32b` (which also needs `AWS_BEARER_TOKEN_BEDROCK` and `AWS_REGION`).
 
-The conversation is kept on the server in memory, so a restart clears it. Logs hold counts and timings only. Set `AGENT_LOG_CONTENT=1` to log questions and answers while debugging.
+The conversation the model sees is kept on the server in memory, so a restart clears it. Questions and answers are also saved in the database for 30 days (`app.chat_log`), without the answers of visitors who have a saved collection. Visitors can delete theirs with "Delete my chats". The site deletes old ones itself, every hour. Logs hold counts and timings only. Set `AGENT_LOG_CONTENT=1` to log questions and answers while debugging.
 
 ## Limits
 
@@ -133,11 +133,13 @@ It prints `active` and `{"ok":true}` when the site is up. Open <https://tcgappra
 
 **Looking at problems.** `sudo journalctl -u tcgappraiser -n 50` on the server. The agent's logs in `/opt/tcgappraiser/logs` hold counts and timings only.
 
-**Backups.** The server writes a daily copy of the visitors' saved cards to `/var/backups/tcgappraiser` (one file per weekday). Prices are rebuilt from your laptop.
+**Backups.** The server writes a daily copy of the visitors' saved cards and chats to `/var/backups/tcgappraiser` (one file per weekday). Prices are rebuilt from your laptop.
 
 **Visit counts.** Cloudflare Web Analytics (free, no cookies). In the Cloudflare dashboard, open Web Analytics, add the site `tcgappraiser.com` and copy the token from the snippet it shows. On the server add `SITE_ANALYTICS_TOKEN=<token>` to `/opt/tcgappraiser/.env` and restart the service; the front page then includes the counter. Leave it out to run without. `python tools/stats.py` (add `--remote` through the tunnel) shows per day how many visitors asked questions or uploaded, and the tokens used.
 
-**Feedback.** The contact page (`/contact`) saves messages in the database, with a daily limit per visitor (5) and overall (100). Read them with `python tools/feedback.py` (add `--remote` through the tunnel); `--delete <id>` removes one. After updating an existing database run `python tools/site_db.py migrate` (or `remote-init` on the server) to add the table.
+**Feedback.** The contact page (`/contact`) saves messages in the database, with a daily limit per visitor (5) and overall (100). Read them with `python tools/feedback.py` (add `--remote` through the tunnel); `--delete <id>` removes one. After pulling database changes run `python tools/site_db.py migrate` for the local database; `push.ps1` updates the server's.
+
+**Saved chats.** Read them with `python tools/chats.py`, newest first. For the server's, run `refresh-remote.ps1` with `-Task chats`, which opens the tunnel. Add `--off-topic` or `--withheld` to the Python command to see only those.
 
 **Price lookup.** The search box on the page (`/api/price`) uses the agent's card search on the site database. It calls no model and saves nothing.
 

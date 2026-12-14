@@ -1,7 +1,10 @@
 """TCG Appraiser web app: the page, chat, price search, and saving, showing and deleting a visitor's cards."""
+import asyncio
 import io
+import logging
 import os
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import psycopg
@@ -11,7 +14,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import chat, glossary, limits, lookup, store
+from . import chat, chatlog, glossary, limits, lookup, store
 from .analyze import Prices, check_workbook, match
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -20,7 +23,17 @@ MAX_UPLOAD = 15 * 1024 * 1024        # the checklist is about 4 MB
 COOKIE = "visitor"                   # a stand-in until there is sign-in
 COOKIE_DAYS = 30
 
-app = FastAPI(title="TCG Appraiser (beta)", docs_url=None, redoc_url=None, openapi_url=None)
+log = logging.getLogger("site")
+
+
+@asynccontextmanager
+async def _lifespan(_app):
+    cleaner = asyncio.create_task(chatlog.purge_forever(_writer))
+    yield
+    cleaner.cancel()
+
+
+app = FastAPI(title="TCG Appraiser (beta)", docs_url=None, redoc_url=None, openapi_url=None, lifespan=_lifespan)
 prices = Prices()
 
 
@@ -112,8 +125,9 @@ def delete_collection(request: Request):
     user = _visitor(request)
     if user:
         with _writer() as conn:
+            chat.conversations.clear(user)      # first, so an answer still on its way isn't saved
             store.delete(conn, user)
-        chat.conversations.clear(user)
+            chatlog.delete(conn, user)
     response.delete_cookie(COOKIE)
     return response
 
@@ -193,17 +207,40 @@ def ask(request: Request, response: Response, question: Question):
         if hosted:
             _limited(limits.take_question, user, address)
         try:
-            answer, pictures, (tokens_in, tokens_out) = chat.ask(_url("SITE_DATABASE_URL"), user, day, talk, text)
+            result, pictures = chat.ask(_url("SITE_DATABASE_URL"), user, day, talk, text)
         except chat.ModelUnavailable as e:
             if hosted:
                 _limited(limits.give_back_question, user, address)
             raise HTTPException(502, str(e))
         if hosted:
-            _limited(limits.record_tokens, user, tokens_in, tokens_out)
+            _limited(limits.record_tokens, user, *result["tokens"])
+        _keep(user, talk, text, result)
         _remember(request, response, user)
-        return {"answer": answer, "pictures": pictures, "left": _limited(limits.questions_left, user) if hosted else None}
+        return {"answer": result["answer"], "pictures": pictures, "left": _limited(limits.questions_left, user) if hosted else None}
     finally:
         talk.lock.release()
+
+
+def _keep(user: str, talk: chat.Conversation, question: str, result: dict) -> None:
+    """Save the question and answer for review. The visitor still gets the answer if this fails."""
+    if not chat.conversations.holds(user, talk):
+        return
+    try:
+        with _writer() as conn:
+            chatlog.save(conn, user, question, result)
+    except Exception as e:                    # the type only: a database message can quote the question
+        log.warning("couldn't save a chat: %s", type(e).__name__)
+
+
+@app.delete("/api/chat/saved")
+def delete_saved_chats(request: Request):
+    """Delete this visitor's saved chats and start over. Their cards and cookie stay."""
+    user = _visitor(request)
+    if not user:
+        return {"deleted": 0}
+    chat.conversations.clear(user)
+    with _writer() as conn:
+        return {"deleted": chatlog.delete(conn, user)}
 
 
 @app.delete("/api/chat", status_code=204)

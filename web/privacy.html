@@ -26,16 +26,18 @@
   <p class="muted">Last updated 2026-12-14. TCG Appraiser is a hobby project run by Craig Clayton.</p>
 
   <h2>Your checklist</h2>
-  <p>The file you upload is read in memory and thrown away; it isn't saved. What the site saves is the list of cards you own, how many of each, and which TCGplayer card each one was matched to. It stays until you press "Delete my data", which removes it straight away. A nightly backup copy of saved cards is overwritten within seven days.</p>
+  <p>The file you upload is read in memory and thrown away; it isn't saved. What the site saves is the list of cards you own, how many of each, and which TCGplayer card each one was matched to. It stays until you press "Delete my data", which removes it straight away. A nightly backup copy of saved cards and chats is overwritten within about a week.</p>
 
   <h2>Price lookup</h2>
   <p>Looking up a card needs no upload and sets no cookie. What you search for isn't saved or written to the logs.</p>
 
   <h2>The cookie</h2>
-  <p>The site sets one cookie, <code>visitor</code>: a random number that lasts 30 days. It is set when you ask a question, upload a checklist or send a message, not when you just look at the page or search for a price. It exists only so the site can find your saved cards and your chat, and so the daily limits (on questions, uploads and contact messages) can tell visitors apart. It isn't used for advertising and isn't shared. If you delete the cookie, you lose access to your saved cards until you upload again.</p>
+  <p>The site sets one cookie, <code>visitor</code>: a random number that lasts 30 days. It is set when you ask a question, upload a checklist or send a message, not when you just look at the page or search for a price. It exists only so the site can find your saved cards and chats, delete them when you ask, and so the daily limits (on questions, uploads and contact messages) can tell visitors apart. It isn't used for advertising and isn't shared. If you delete the cookie, you lose access to your saved cards until you upload again, and the site can no longer tell which saved chats are yours.</p>
 
   <h2>Chat</h2>
-  <p>You can chat without uploading anything. When you ask a question, the question, the recent part of the chat and the card details needed to answer it are sent to Amazon Bedrock, part of Amazon Web Services, which runs the AI model. If you have uploaded a checklist, those details can include card names, quantities and prices from your saved list. Please don't type personal information into the chat. Amazon's terms apply to what it receives. The site keeps your conversation in its memory only: "New chat", a re-upload, deleting your data or a restart of the site clears it. Questions and answers aren't written to the site's logs.</p>
+  <p>You can chat without uploading anything. When you ask a question, the question, the recent part of the chat and the card details needed to answer it are sent to Amazon Bedrock, part of Amazon Web Services, which runs the AI model. If you have uploaded a checklist, those details can include card names, quantities and prices from your saved list. Please don't type personal information into the chat. Amazon's terms apply to what it receives.</p>
+  <p>The site saves chat questions and answers for 30 days, to find mistakes and improve the site. I read some of them. Each is saved with the date and your visitor number, so that you can delete it, but not your internet address. Email addresses and long numbers are blanked out first, which catches most of them but not all. If you have a saved collection, your questions are saved but the answers aren't, because they can say what you own. I may keep reworded examples, with no personal details, to test the site.</p>
+  <p>"Delete my chats" on the front page deletes yours straight away. "New chat" starts a fresh conversation but doesn't delete saved ones.</p>
 
   <h2>What the site counts</h2>
   <ul>
@@ -52,7 +54,7 @@
   <p>The site loads two things from other companies: the visit counter above, and example card pictures from TCGplayer. The pictures appear on the card terms page and under some chat answers. When one loads, TCGplayer receives your internet address, as any website does, but not your question or which page you were on. The site's charts library is served from this site. Prices and card links come from TCGplayer, which this site isn't endorsed or certified by. Card names link to TCGplayer, which has its own policies.</p>
 
   <h2>Deleting your data</h2>
-  <p>Press "Delete my data" on the page. That removes your saved cards and the cookie. It also clears your chat. The daily counts above stay, but they aren't linked to your name or your cards.</p>
+  <p>Press "Delete my data" on the page. That removes your saved cards, your saved chats and the cookie. If you have only used the chat, press "Delete my chats" instead. Backup copies can last up to about a week longer. The daily counts above stay, but they aren't linked to your name or your cards.</p>
 </main>
 </body>
 </html>

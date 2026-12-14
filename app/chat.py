@@ -51,6 +51,11 @@ class Conversations:
                 self._all.popitem(last=False)
             return found
 
+    def holds(self, user_id: str, talk: Conversation) -> bool:
+        """False once the visitor has started over or deleted their data, even in the middle of a question."""
+        with self._lock:
+            return self._all.get(user_id) is talk
+
     def clear(self, user_id: str) -> None:
         with self._lock:
             self._all.pop(user_id, None)
@@ -90,8 +95,8 @@ class ModelUnavailable(Exception):
     pass
 
 
-def ask(url: str, user_id: str, price_date: str, talk: Conversation, question: str) -> tuple[str, list, tuple[int, int]]:
-    """Answer one question; returns the answer, example cards for any terms explained, and the tokens used. The caller holds talk.lock."""
+def ask(url: str, user_id: str, price_date: str, talk: Conversation, question: str) -> tuple[dict, list]:
+    """Answer one question; returns the agent's result and example cards for any terms explained. The caller holds talk.lock."""
     ctx = _context(url, user_id, price_date)
     try:
         result = run_agent(ctx, question, model=model(), history=trim(talk.history) if talk.history else None,
@@ -105,4 +110,4 @@ def ask(url: str, user_id: str, price_date: str, talk: Conversation, question: s
     # Picked here from the terms looked up, so the model can't show the wrong card.
     shown = [p for t in result["terms"] for p in pictures(t)][:MAX_PICTURES] if result["stopped"] == "answered" else []
     talk.shown += [{"role": "you", "text": question}, {"role": "agent", "text": result["answer"], "pictures": shown}]
-    return result["answer"], shown, result["tokens"]
+    return result, shown

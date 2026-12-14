@@ -44,3 +44,33 @@ create table if not exists app.feedback (
 );
 grant insert on app.feedback to app_writer;
 grant usage on sequence app.feedback_id_seq to app_writer;
+
+-- Chats, kept 30 days to find mistakes. The writer can add a visitor's chats and delete them, and delete
+-- anyone's once they are 30 days old. It cannot read what was said; you read them as admin.
+create table if not exists app.chat_log (
+    id       bigserial primary key,
+    day      date   not null,          -- no time, so it can't easily be matched to the server's request log
+    user_id  uuid   not null,
+    question text   not null,
+    answer   text,                     -- null when the visitor has a saved collection
+    outcome  text   not null,          -- answered, off_topic, unverified, ...
+    tools    text[] not null default '{}'
+);
+create index if not exists chat_log_day on app.chat_log (day);
+create index if not exists chat_log_user on app.chat_log (user_id);
+alter table app.chat_log enable row level security;
+grant insert, delete on app.chat_log to app_writer;
+grant select (user_id, day) on app.chat_log to app_writer;      -- enough to pick rows to delete
+grant usage on sequence app.chat_log_id_seq to app_writer;
+
+drop policy if exists adds_own on app.chat_log;
+create policy adds_own on app.chat_log for insert to app_writer
+    with check (user_id = nullif(current_setting('app.user_id', true), '')::uuid);
+drop policy if exists finds_own_or_old on app.chat_log;
+create policy finds_own_or_old on app.chat_log for select to app_writer
+    using (user_id = nullif(current_setting('app.user_id', true), '')::uuid
+           or day <= (now() at time zone 'America/Los_Angeles')::date - 30);
+drop policy if exists removes_own_or_old on app.chat_log;
+create policy removes_own_or_old on app.chat_log for delete to app_writer
+    using (user_id = nullif(current_setting('app.user_id', true), '')::uuid
+           or day <= (now() at time zone 'America/Los_Angeles')::date - 30);

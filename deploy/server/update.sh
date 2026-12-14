@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run as root after the site's files are in /opt/tcgappraiser/app: sudo bash update.sh
-# Installs the Python packages, then installs and restarts the service and the web server.
+# Installs the Python packages and database changes, then installs and restarts the service and the web server.
 set -euo pipefail
 APP=/opt/tcgappraiser
 DOMAIN=${DOMAIN:-tcgappraiser.com}
@@ -23,6 +23,10 @@ from importlib.metadata import distribution
 print(json.loads(distribution("collection-agent").read_text("direct_url.json"))["vcs_info"]["commit_id"])')
 [[ "$INSTALLED" == "$PINNED"* ]] || { echo "Wrong agent installed: have $INSTALLED, want $PINNED. The site was not restarted."; exit 1; }
 echo "Agent $PINNED installed"
+
+# Bring the database's tables and rules up to date. Safe to repeat; all or nothing.
+sudo -u postgres psql -q -1 -v ON_ERROR_STOP=1 -d tcg_site -f - < "$APP/app/sql/site_writer.sql" 2> >(grep -v NOTICE >&2)
+echo "Database rules up to date"
 
 install -m 644 "$APP/app/deploy/server/tcgappraiser.service" /etc/systemd/system/tcgappraiser.service
 sed "s/__DOMAIN__/$DOMAIN/g" "$APP/app/deploy/server/Caddyfile" > /etc/caddy/Caddyfile
