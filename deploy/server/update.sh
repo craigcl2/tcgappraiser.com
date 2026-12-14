@@ -5,7 +5,7 @@ set -euo pipefail
 APP=/opt/tcgappraiser
 DOMAIN=${DOMAIN:-tcgappraiser.com}
 
-[ -f "$APP/.env" ] || { echo "Missing $APP/.env. See the README, 'Hosting on AWS'."; exit 1; }
+[ -f "$APP/.env" ] || { echo "Missing $APP/.env. See deploy/README.md."; exit 1; }
 chmod 600 "$APP/.env"
 chown tcg:tcg "$APP/.env"
 

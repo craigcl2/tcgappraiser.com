@@ -8,6 +8,7 @@ Page visits come from Cloudflare Web Analytics; this counts only visitors who us
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import psycopg
 from dotenv import dotenv_values
@@ -23,7 +24,7 @@ def main() -> None:
     if not url:
         raise SystemExit(f"{key} is not set.")
     if "--remote" in sys.argv:
-        url = url.replace("/postgres", "/tcg_site")
+        url = urlsplit(url)._replace(path="/tcg_site").geturl()
     with psycopg.connect(url) as conn:
         rows = conn.execute("""
             select day, count(*) filter (where who <> 'all' and who not like 'addr:%%'),

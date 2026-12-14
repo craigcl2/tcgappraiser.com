@@ -40,4 +40,4 @@ $steps += "sudo rm -rf /opt/tcgappraiser/app && sudo mkdir -p /opt/tcgappraiser/
 if (-not $FirstTime) { $steps += "sudo env DOMAIN=$Domain bash /opt/tcgappraiser/app/deploy/server/update.sh" }
 ssh @keyArgs @sshOptions $Server ($steps -join " && ")
 if ($LASTEXITCODE) { throw "The server step failed." }
-if ($FirstTime) { Write-Host "Server software installed. Next: set up the database (README, 'Hosting on AWS')." }
+if ($FirstTime) { Write-Host "Server software installed. Next: set up the database (deploy/README.md)." }

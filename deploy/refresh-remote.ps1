@@ -1,13 +1,16 @@
-# Copy the newest prices from your local price database to the site's server, set up its database, or read saved chats.
+# Copy the newest prices from your local price database to the site's server, set up its database, or
+# read saved chats, contact messages or usage numbers.
 # Opens an SSH tunnel to the server's PostgreSQL for the length of the command.
 #
 #   deploy\refresh-remote.ps1 -Server ubuntu@1.2.3.4 -Key C:\path\key.pem -Task remote-init      once
 #   deploy\refresh-remote.ps1 -Server ubuntu@1.2.3.4 -Key C:\path\key.pem                        every day
-#   deploy\refresh-remote.ps1 -Server ubuntu@1.2.3.4 -Key C:\path\key.pem -Task chats            read the saved chats
+#   deploy\refresh-remote.ps1 -Server ubuntu@1.2.3.4 -Key C:\path\key.pem -Task chats            or feedback, or stats
+#   ... -Task feedback -Options --delete,12        extra options for those three tools
 param(
     [Parameter(Mandatory)][string]$Server,
     [string]$Key,
-    [ValidateSet("remote-init", "remote-refresh", "chats")][string]$Task = "remote-refresh"
+    [ValidateSet("remote-init", "remote-refresh", "chats", "feedback", "stats")][string]$Task = "remote-refresh",
+    [string[]]$Options = @()
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot
@@ -23,7 +26,7 @@ try {
         try { $client.Connect("127.0.0.1", 5441); $up = $true } catch { } finally { $client.Close() }
     }
     if (-not $up) { throw "The SSH tunnel didn't open." }
-    if ($Task -eq "chats") { & "$root\.venv\Scripts\python.exe" "$root\tools\chats.py" --remote }
+    if ($Task -in "chats", "feedback", "stats") { & "$root\.venv\Scripts\python.exe" "$root\tools\$Task.py" --remote @Options }
     else { & "$root\.venv\Scripts\python.exe" "$root\tools\site_db.py" $Task }
     if ($LASTEXITCODE) { throw "$Task failed." }
 } finally {

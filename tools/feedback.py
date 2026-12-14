@@ -8,6 +8,7 @@ Read the messages sent through the contact page.
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import psycopg
 from dotenv import dotenv_values
@@ -22,14 +23,16 @@ def main() -> None:
     if not url:
         raise SystemExit(f"{key} is not set.")
     if remote:
-        url = url.replace("/postgres", "/tcg_site")
+        url = urlsplit(url)._replace(path="/tcg_site").geturl()
     with psycopg.connect(url, autocommit=True) as conn:
         if "--delete" in sys.argv:
             conn.execute("delete from app.feedback where id = %s", (int(sys.argv[sys.argv.index("--delete") + 1]),))
             print("Deleted.")
             return
-        for id_, sent, message, reply in conn.execute("select id, sent_at, message, reply_to from app.feedback order by id desc"):
+        rows = conn.execute("select id, sent_at, message, reply_to from app.feedback order by id desc").fetchall()
+        for id_, sent, message, reply in rows:
             print(f"#{id_}  {sent:%Y-%m-%d %H:%M}  reply to: {reply or '(none)'}\n{message}\n")
+        print(f"{len(rows)} messages")
 
 
 if __name__ == "__main__":
