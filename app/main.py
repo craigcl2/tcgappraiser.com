@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import chat, limits, lookup, store
+from . import chat, glossary, limits, lookup, store
 from .analyze import Prices, check_workbook, match
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -193,7 +193,7 @@ def ask(request: Request, response: Response, question: Question):
         if hosted:
             _limited(limits.take_question, user, address)
         try:
-            answer, (tokens_in, tokens_out) = chat.ask(_url("SITE_DATABASE_URL"), user, day, talk, text)
+            answer, pictures, (tokens_in, tokens_out) = chat.ask(_url("SITE_DATABASE_URL"), user, day, talk, text)
         except chat.ModelUnavailable as e:
             if hosted:
                 _limited(limits.give_back_question, user, address)
@@ -201,7 +201,7 @@ def ask(request: Request, response: Response, question: Question):
         if hosted:
             _limited(limits.record_tokens, user, tokens_in, tokens_out)
         _remember(request, response, user)
-        return {"answer": answer, "left": _limited(limits.questions_left, user) if hosted else None}
+        return {"answer": answer, "pictures": pictures, "left": _limited(limits.questions_left, user) if hosted else None}
     finally:
         talk.lock.release()
 
@@ -238,6 +238,11 @@ def index():
 @app.get("/contact")
 def contact():
     return FileResponse(WEB_DIR / "contact.html")
+
+
+@app.get("/glossary")
+def terms():
+    return HTMLResponse(glossary.page(WEB_DIR / "glossary.html"))
 
 
 @app.get("/privacy")

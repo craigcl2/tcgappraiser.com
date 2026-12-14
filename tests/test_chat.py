@@ -214,3 +214,27 @@ def test_a_local_model_is_not_limited(visitor, model, monkeypatch):
     upload(a, checklist(("Fakemon", "1/2", 1)))
     assert [ask(a, "q").status_code for _ in range(3)] == [200, 200, 200]
     assert a.get("/api/chat").json()["left"] is None
+
+
+def test_a_term_comes_with_its_example_cards(visitor, model, monkeypatch):
+    def run(terms, stopped="answered"):
+        return lambda *a, **k: {"answer": "No shadow.", "stopped": stopped, "terms": terms, "tokens": (0, 0),
+                                "messages": [], "amounts": set()}
+    a = visitor()
+    monkeypatch.setattr(chat, "run_agent", run(["shadowless"]))
+    body = ask(a, "What does shadowless mean?").json()
+    assert [p["name"] for p in body["pictures"]] == ["Shadowless Pikachu", "Unlimited Pikachu"]
+    assert a.get("/api/chat").json()["messages"][1]["pictures"] == body["pictures"]             # still there on a reload
+    monkeypatch.setattr(chat, "run_agent", run(["ex, EX, GX, V, VMAX and VSTAR", "shadowless"]))
+    assert len(ask(a, "q").json()["pictures"]) == chat.MAX_PICTURES
+    monkeypatch.setattr(chat, "run_agent", run(["shadowless"], "unverified"))
+    assert ask(a, "q").json()["pictures"] == []                   # none under a withheld answer
+
+
+def test_the_glossary_page_lists_every_term(visitor):
+    from collection_agent.tools.glossary import PICTURES, TERMS
+    page = visitor().get("/glossary")
+    assert page.status_code == 200 and not page.cookies and "<!--" not in page.text
+    assert page.text.count("<section id=") == len(TERMS)
+    assert page.text.count("<img ") == sum(map(len, PICTURES.values()))
+    assert 'href="/glossary"' in visitor().get("/").text

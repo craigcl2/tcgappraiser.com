@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pokémon card terms – TCG Appraiser</title>
+<meta name="description" content="Pokémon card collecting terms in plain words, with example cards: shadowless, 1st edition, reverse holo, secret rare and more.">
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --text: #1c2330; --muted: #5d6779; --line: #e3e6eb; --accent: #2f6fed; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #11151c; --card: #1a202a; --text: #e7ebf2; --muted: #9aa5b8; --line: #2a3240; --accent: #6b9bff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  a { color: var(--accent); }
+  .muted, footer { color: var(--muted); font-size: .9rem; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 16px 0 24px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 16px; scroll-margin-top: 12px; }
+  section h2 { margin: 0 0 6px; font-size: 1.15rem; }
+  section p { margin: 0; max-width: 70ch; }
+  .pics { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 16px; }
+  figure { margin: 0; width: 220px; max-width: calc(50% - 8px); }
+  figure img { display: block; width: 100%; aspect-ratio: 5/7; object-fit: contain; }
+  figcaption { margin-top: 6px; font-size: .88rem; line-height: 1.45; color: var(--muted); }
+  figcaption b { color: var(--text); }
+</style>
+<script>
+  // A picture that won't load is dropped; the definition still stands on its own.
+  function gone(img) { const all = img.closest(".pics"); img.closest("figure").remove(); if (!all.children.length) all.remove(); }
+</script>
+</head>
+<body>
+<main>
+  <p><a href="/">&larr; Back to TCG Appraiser</a></p>
+  <h1>Pokémon card terms</h1>
+  <p class="muted">What collectors mean, in plain words. The chat uses the same definitions. Something wrong or missing? <a href="/contact">Tell me</a>.</p>
+  <nav aria-label="Terms">
+<!--LINKS-->
+  </nav>
+<!--TERMS-->
+  <footer>Pictures come from TCGplayer and link to the card's page there. This product uses TCGplayer data but is not endorsed or certified by TCGplayer.</footer>
+</main>
+</body>
+</html>

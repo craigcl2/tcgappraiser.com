@@ -49,6 +49,12 @@
   .msg.you { align-self: flex-end; background: var(--accent); color: #fff; }
   .msg.agent { align-self: flex-start; border: 1px solid var(--line); }
   .msg.pending { color: var(--muted); }
+  .pics { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; white-space: normal; }
+  .pics figure { margin: 0; width: 130px; }
+  .pics img { display: block; width: 100%; aspect-ratio: 5/7; object-fit: contain; }
+  .pics figcaption { margin-top: 4px; font-size: .8rem; line-height: 1.35; color: var(--muted); }
+  .more { margin: 12px 0 0; }
+  .more a, footer a { color: var(--accent); }
   #examples, .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
   button.plain { background: none; color: var(--accent); border: 1px solid var(--line); padding: 5px 12px; font-size: .9rem; }
   #ask, .row { display: flex; gap: 8px; }
@@ -78,6 +84,7 @@
       <button id="clear" type="button" class="plain">New chat</button>
     </form>
     <div id="chat-error" role="alert"></div>
+    <p class="muted more"><a href="/glossary">See all card terms</a>, with pictures</p>
   </div>
 
   <div class="card" id="upload">
@@ -143,7 +150,7 @@
   <footer>
     This product uses TCGplayer data but is not endorsed or certified by TCGplayer. Card names link to their TCGplayer pages.
     Checklist format by MasterEmerald.
-    <br>&copy; 2026 Craig Clayton &middot; <a href="/contact">Contact</a> &middot; <a href="/privacy">Privacy</a>
+    <br>&copy; 2026 Craig Clayton &middot; <a href="/glossary">Card terms</a> &middot; <a href="/contact">Contact</a> &middot; <a href="/privacy">Privacy</a>
   </footer>
 </main>
 
@@ -181,16 +188,34 @@ async function load() {
 }
 
 // Replies are only ever added as text, never as HTML. **bold** is the one bit of formatting shown.
-function addMessage(role, text) {
+function addMessage(role, text, pictures = []) {
   const div = document.createElement("div");
   div.className = "msg " + role;
   text.split(/\*\*([^*\n]+)\*\*/).forEach((part, i) => {
     if (i % 2) { const b = document.createElement("strong"); b.textContent = part; div.append(b); }
     else div.append(part);
   });
+  if (pictures.length) div.append(pictureRow(pictures));
   $("log").append(div);
-  $("log").scrollTop = $("log").scrollHeight;
+  // With pictures, start at the top of the answer so the words aren't scrolled out of view.
+  $("log").scrollTop = pictures.length ? div.offsetTop - $("log").offsetTop : $("log").scrollHeight;
   return div;
+}
+
+// Example cards for a collecting term, from TCGplayer. One that won't load is dropped.
+function pictureRow(pictures) {
+  const row = document.createElement("div"); row.className = "pics";
+  for (const p of pictures) {
+    const fig = document.createElement("figure"), link = document.createElement("a"), img = document.createElement("img");
+    const caption = document.createElement("figcaption"), name = document.createElement("strong");
+    link.href = p.url; link.target = "_blank"; link.rel = "noopener";
+    img.onerror = () => { fig.remove(); if (!row.children.length) row.remove(); };
+    img.alt = p.name; img.src = p.image;
+    name.textContent = p.name;
+    caption.append(name, document.createElement("br"), p.note);
+    link.append(img); fig.append(link, caption); row.append(fig);
+  }
+  return row;
 }
 
 async function loadChat() {
@@ -204,7 +229,7 @@ async function loadChat() {
     : `Answers use prices as of ${body.price_date}. Model: ${body.model.split("/").pop()}. Check anything that matters.${left}`;
   $("question").disabled = $("send").disabled = body.resting;
   $("question").maxLength = body.max_length;
-  body.messages.forEach(m => addMessage(m.role, m.text));
+  body.messages.forEach(m => addMessage(m.role, m.text, m.pictures));
   body.examples.forEach(text => {
     const b = document.createElement("button");
     b.type = "button"; b.className = "plain"; b.textContent = text;
@@ -225,7 +250,7 @@ async function askQuestion(text) {
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Something went wrong.");
     waiting.remove();
-    addMessage("agent", body.answer);
+    addMessage("agent", body.answer, body.pictures);
     if (body.left != null) $("chat-note").textContent = $("chat-note").textContent.replace(/ \d+ questions left today\./, ` ${body.left} questions left today.`);
     $("question").value = "";
   } catch (e) {

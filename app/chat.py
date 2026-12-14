@@ -11,6 +11,7 @@ from collections import OrderedDict
 from collection_agent import DEFAULT_MODEL, Scope, ToolContext, run_agent
 from collection_agent.tools.catalog import Catalog
 from collection_agent.tools.db import connect
+from collection_agent.tools.glossary import pictures
 
 log = logging.getLogger("chat")
 
@@ -18,6 +19,7 @@ MAX_QUESTION = 500            # characters
 KEEP_EXCHANGES = 6            # earlier question/answer rounds the model still sees ...
 KEEP_CHARS = 16000            # ... as long as they fit the model's context
 MAX_CONVERSATIONS = 200
+MAX_PICTURES = 6              # example cards under one answer
 EXAMPLES = ["What are the 10 most expensive Pokémon cards?", "How many Pokémon cards are there?",
             "What does shadowless mean?", "What would a complete Jungle set cost?"]
 OWNER_EXAMPLES = ["What is my collection worth?", "What are my 5 most expensive cards?",
@@ -32,7 +34,7 @@ class Conversation:
     def __init__(self):
         self.history: list = []
         self.amounts: set = set()
-        self.shown: list[dict] = []      # {role, text} for redrawing the page
+        self.shown: list[dict] = []      # {role, text, pictures} for redrawing the page
         self.lock = threading.Lock()     # one question at a time
 
 
@@ -88,8 +90,8 @@ class ModelUnavailable(Exception):
     pass
 
 
-def ask(url: str, user_id: str, price_date: str, talk: Conversation, question: str) -> tuple[str, tuple[int, int]]:
-    """Answer one question; returns the answer and the tokens used. The caller holds talk.lock."""
+def ask(url: str, user_id: str, price_date: str, talk: Conversation, question: str) -> tuple[str, list, tuple[int, int]]:
+    """Answer one question; returns the answer, example cards for any terms explained, and the tokens used. The caller holds talk.lock."""
     ctx = _context(url, user_id, price_date)
     try:
         result = run_agent(ctx, question, model=model(), history=trim(talk.history) if talk.history else None,
@@ -100,5 +102,7 @@ def ask(url: str, user_id: str, price_date: str, talk: Conversation, question: s
         log.warning("model call failed: %s", result["answer"][:300])
         raise ModelUnavailable(UNAVAILABLE)
     talk.history, talk.amounts = result["messages"], result["amounts"]
-    talk.shown += [{"role": "you", "text": question}, {"role": "agent", "text": result["answer"]}]
-    return result["answer"], result["tokens"]
+    # Picked here from the terms looked up, so the model can't show the wrong card.
+    shown = [p for t in result["terms"] for p in pictures(t)][:MAX_PICTURES] if result["stopped"] == "answered" else []
+    talk.shown += [{"role": "you", "text": question}, {"role": "agent", "text": result["answer"], "pictures": shown}]
+    return result["answer"], shown, result["tokens"]
