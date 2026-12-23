@@ -98,7 +98,7 @@
       <button id="pick" type="button">Choose file</button>
     </div>
     <p class="muted" style="margin: 12px 0 0">No checklist? <button id="sample" type="button" class="plain">Try a sample collection</button>
-      about 12,000 made-up cards, or <a href="/static/sample/sample-checklist.xlsx" download>download it</a> to see the format.</p>
+      about 10,000 cards, or <a href="/static/sample/sample-checklist.xlsm" download>download it</a> to see the format.</p>
     <div id="error" role="alert"></div>
   </div>
 
@@ -380,9 +380,9 @@ document.querySelectorAll("#searches button").forEach(b => b.onclick = () => {
 $("forget").onclick = forget;
 $("erase").onclick = eraseChats;
 $("sample").onclick = async () => {
-  const res = await fetch("/static/sample/sample-checklist.xlsx");
+  const res = await fetch("/static/sample/sample-checklist.xlsm");
   if (!res.ok) return showError("Couldn't load the sample.");
-  upload(new File([await res.blob()], "sample-checklist.xlsx"));
+  upload(new File([await res.blob()], "sample-checklist.xlsm"));
 };
 $("ask").onsubmit = e => { e.preventDefault(); askQuestion($("question").value); };
 $("clear").onclick = async () => { await fetch("/api/chat", {method: "DELETE"}); loadChat(); };
