@@ -10,7 +10,7 @@ CLAUDE.local.md
 *.xlsx
 *.xlsm
 *.xls
-!web/sample/sample-checklist.xlsx
+!web/sample/sample-checklist.xlsm
 data/reports/
 
 # Price snapshot from the first prototype

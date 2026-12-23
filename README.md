@@ -50,11 +50,7 @@ The conversation the model sees is kept on the server in memory, so a restart cl
 
 ## Sample checklist
 
-`web/sample/sample-checklist.xlsx` is what the "Try a sample collection" button uploads, and people can download it. It lists about 12,000 cards picked at random from the public catalog, favouring cheaper ones so the total looks like a real collection. It contains nothing from anyone's collection. To rebuild it after the catalog changes:
-
-```powershell
-.venv\Scripts\python tools\make_sample.py
-```
+`web/sample/sample-checklist.xlsm` is what the "Try a sample collection" button uploads, and people can download it. It is a MasterEmerald checklist workbook (v11.3) with about 10,000 cards marked: a real collection with 15,000 of its marks removed at random. It is built outside this repo; to replace it, copy the new workbook over this file.
 
 ## Layout
 
