@@ -63,6 +63,7 @@
   #question { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line);
               background: var(--bg); color: var(--text); font: inherit; }
   #chat-error { color: #c0352b; margin-top: 8px; }
+  #chat-alert { margin: 10px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn-text); font-size: .9rem; }
   footer { margin-top: 28px; color: var(--muted); font-size: .8rem; }
 </style>
 </head>
@@ -82,6 +83,7 @@
       <button id="send" type="submit">Ask</button>
       <button id="clear" type="button" class="plain">New chat</button>
     </form>
+    <p id="chat-alert" role="status" hidden></p>
     <div id="chat-error" role="alert"></div>
     <p class="muted more"><a href="/glossary">See all card terms</a>, with pictures</p>
   </div>
@@ -198,15 +200,27 @@ function pictureRow(pictures) {
   return row;
 }
 
+// A notice when a visitor's questions for the day drop to 20 and again at 10. It stays until the next
+// answer. On page load it shows if 20 or fewer are already left, so reloading doesn't hide it.
+const ALERT_AT = [20, 10];
+let questionsLeft = null;
+function showLeft(left) {
+  const before = questionsLeft, alert = $("chat-alert");
+  questionsLeft = left;
+  const due = left != null && (before == null ? left <= ALERT_AT[0] : ALERT_AT.some(t => before > t && left <= t));
+  alert.hidden = !due;
+  alert.textContent = due ? `Heads up: you have ${left} ${left === 1 ? "question" : "questions"} left today.` : "";
+}
+
 async function loadChat() {
   const res = await fetch("/api/chat");
   const body = await res.json().catch(() => ({}));
   $("log").innerHTML = ""; $("examples").innerHTML = ""; $("chat-error").textContent = "";
   if (!res.ok) { $("chat-error").textContent = body.detail || "Chat isn't available."; return; }
-  const left = body.left == null ? "" : ` ${body.left} questions left today.`;
   $("chat-note").textContent = body.resting
-    ? "Chat has reached its daily limit for everyone and is resting until tomorrow. Price search and uploads still work."
-    : `Answers use prices as of ${body.price_date}. Model: ${body.model.split("/").pop()}. Check anything that matters.${left}`;
+    ? "Chat has reached its daily limit for everyone and is resting until tomorrow. Uploads still work."
+    : `Answers use prices as of ${body.price_date}.`;
+  questionsLeft = null; showLeft(body.resting ? null : body.left);
   $("question").disabled = $("send").disabled = body.resting;
   $("question").maxLength = body.max_length;
   body.messages.forEach(m => addMessage(m.role, m.text, m.pictures));
@@ -231,7 +245,7 @@ async function askQuestion(text) {
     if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Something went wrong.");
     waiting.remove();
     addMessage("agent", body.answer, body.pictures);
-    if (body.left != null) $("chat-note").textContent = $("chat-note").textContent.replace(/ \d+ questions left today\./, ` ${body.left} questions left today.`);
+    showLeft(body.left);
     $("question").value = "";
   } catch (e) {
     waiting.remove(); mine.remove();
