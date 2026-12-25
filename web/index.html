@@ -71,11 +71,10 @@
 <main>
   <h1>TCG Appraiser <span class="beta">BETA</span></h1>
   <p class="lede">Ask about Pokémon cards, look up current TCGplayer prices, or see what your whole collection is worth.
-    This is an early beta – answers, matches and prices can be wrong, so treat them as a guide.</p>
+    This is an early beta – answers, matches and prices can be wrong, so treat them as a guide.<span id="price-date"></span></p>
 
   <div class="card">
-    <h2>Ask about Pokémon cards</h2>
-    <p class="muted" id="chat-note"></p>
+    <p class="muted" id="chat-note" hidden></p>
     <div id="log" aria-live="polite"></div>
     <div id="examples"></div>
     <form id="ask">
@@ -217,9 +216,10 @@ async function loadChat() {
   const body = await res.json().catch(() => ({}));
   $("log").innerHTML = ""; $("examples").innerHTML = ""; $("chat-error").textContent = "";
   if (!res.ok) { $("chat-error").textContent = body.detail || "Chat isn't available."; return; }
+  $("price-date").textContent = body.price_date ? ` Prices as of ${body.price_date}.` : "";
+  $("chat-note").hidden = !body.resting;
   $("chat-note").textContent = body.resting
-    ? "Chat has reached its daily limit for everyone and is resting until tomorrow. Uploads still work."
-    : `Answers use prices as of ${body.price_date}.`;
+    ? "Chat has reached its daily limit for everyone and is resting until tomorrow. Uploads still work." : "";
   questionsLeft = null; showLeft(body.resting ? null : body.left);
   $("question").disabled = $("send").disabled = body.resting;
   $("question").maxLength = body.max_length;
