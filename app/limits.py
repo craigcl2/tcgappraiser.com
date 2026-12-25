@@ -105,7 +105,7 @@ def take_question(conn, visitor: str, address: str | None = None) -> None:
     s = settings()
     if resting(conn):
         raise LimitReached("Chat has reached its daily limit for everyone and is resting until tomorrow. "
-                           "Price search and uploads still work.")
+                           "Uploads still work.")
     with conn.transaction():
         if not _bump(conn, visitor, "questions", s["visitor_questions"]):
             raise LimitReached(f"You've used your {s['visitor_questions']} questions for today. Please try again tomorrow.")
