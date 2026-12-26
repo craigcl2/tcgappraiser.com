@@ -1,4 +1,4 @@
-"""TCG Appraiser web app: the page, chat, price search, and saving, showing and deleting a visitor's cards."""
+"""TCG Appraiser web app: the page, chat, and saving, showing and deleting a visitor's cards."""
 import asyncio
 import io
 import logging
@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import chat, chatlog, glossary, limits, lookup, store
+from . import chat, chatlog, glossary, limits, store
 from .analyze import Prices, check_workbook, match
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -130,16 +130,6 @@ def delete_collection(request: Request):
             chatlog.delete(conn, user)
     response.delete_cookie(COOKIE)
     return response
-
-
-class Search(BaseModel):
-    query: str = Field(min_length=1, max_length=lookup.MAX_QUERY)
-
-
-@app.post("/api/price")      # POST, so that what people search for stays out of the server's request log
-def price(search: Search):
-    with _reader() as conn:
-        return lookup.find(conn, _url("SITE_DATABASE_URL"), search.query)
 
 
 class Feedback(BaseModel):
