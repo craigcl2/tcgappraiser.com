@@ -231,6 +231,20 @@ def test_a_term_comes_with_its_example_cards(visitor, model, monkeypatch):
     assert ask(a, "q").json()["pictures"] == []                   # none under a withheld answer
 
 
+def test_a_chart_comes_with_its_answer(visitor, model, monkeypatch):
+    drawn = [{"title": "Cards per generation", "unit": "count", "labels": ["Gen 1", "Gen 2"], "values": [1200, 1500]}]
+    asked = {}
+
+    def run(*a, **k):
+        asked.update(k)
+        return {"answer": "Gen 2 has more.", "stopped": "answered", "terms": [], "charts": drawn, "tokens": (0, 0),
+                "tools_used": ["count_cards", "show_chart"], "messages": [], "amounts": set()}
+    a = visitor()
+    monkeypatch.setattr(chat, "run_agent", run)
+    assert ask(a, "Bar chart of cards per generation").json()["charts"] == drawn and asked["charts"] is True
+    assert a.get("/api/chat").json()["messages"][1]["charts"] == drawn                        # still there on a reload
+
+
 def test_the_glossary_page_lists_every_term(visitor):
     from collection_agent.tools.glossary import PICTURES, TERMS
     page = visitor().get("/glossary")

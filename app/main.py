@@ -216,7 +216,7 @@ def ask(request: Request, response: Response, question: Question):
             _limited(limits.record_tokens, user, *result["tokens"])
         _keep(user, talk, text, result)
         _remember(request, response, user)
-        return {"answer": result["answer"], "pictures": pictures, "left": _limited(limits.questions_left, user) if hosted else None}
+        return {"answer": result["answer"], "pictures": pictures, "charts": result.get("charts", []), "left": _limited(limits.questions_left, user) if hosted else None}
     finally:
         talk.lock.release()
 
