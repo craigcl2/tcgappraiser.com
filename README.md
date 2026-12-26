@@ -1,6 +1,6 @@
 # tcgappraiser.com
 
-Ask about Pokémon cards in plain English, look up current prices, or upload a Pokémon TCG checklist workbook and see what the collection is worth. Early beta, live at <https://tcgappraiser.com>.
+Ask about Pokémon cards and their current prices in plain English, or upload a Pokémon TCG checklist workbook and see what the collection is worth. Early beta, live at <https://tcgappraiser.com>.
 
 > This product uses TCGplayer data but is not endorsed or certified by TCGplayer.
 
@@ -8,9 +8,8 @@ The checklist workbook is MasterEmerald's Pokémon TCG checklist.
 
 ## How it works
 
-- **Chat:** a tool-calling agent from a separate repository, [tcgappraise-agent](https://github.com/craigcl2/tcgappraise-agent). It looks prices up in the database, and every dollar amount in an answer is checked against what the tools returned. The [design doc](https://github.com/craigcl2/tcgappraise-agent/blob/main/docs/design.md) covers the decisions and test results.
+- **Chat:** a tool-calling agent from a separate repository, [tcgappraise-agent](https://github.com/craigcl2/tcgappraise-agent). It looks prices up in the database, and every dollar amount in an answer is checked against what the tools returned. Asked for a chart, it draws a bar chart under the answer, and every value in it must also be a number the tools returned. The [design doc](https://github.com/craigcl2/tcgappraise-agent/blob/main/docs/design.md) covers the decisions and test results.
 - **Checklist upload:** each card marked as owned is matched to its TCGplayer listing, then valued at the newest market price.
-- **Price lookup:** the search box on the page (`/api/price`) uses the agent's card search on the site database. It calls no model and saves nothing.
 - **Card terms:** the `/glossary` page and the chat use the same written definitions.
 - **Costs:** chat has a daily budget and limits per visitor, so nobody can run up the bill. The settings are in [deploy/README.md](deploy/README.md#limits).
 
