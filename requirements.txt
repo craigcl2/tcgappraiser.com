@@ -4,7 +4,7 @@ python-multipart==0.0.34
 openpyxl==3.1.5
 
 # The chat agent
-collection-agent @ git+https://github.com/craigcl2/tcgappraise-agent.git@7d0e1f8
+collection-agent @ git+https://github.com/craigcl2/tcgappraise-agent.git@b7d2b3d
 # Pinned: Windows Application Control blocked a newer psycopg-binary on this machine
 psycopg[binary]==3.3.9
 python-dotenv==1.2.4

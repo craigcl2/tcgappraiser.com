@@ -49,6 +49,10 @@
   .msg.you { align-self: flex-end; background: var(--accent); color: #fff; }
   .msg.agent { align-self: flex-start; border: 1px solid var(--line); }
   .msg.pending { color: var(--muted); }
+  .msg.has-chart { width: 85%; }
+  .chat-chart { margin: 10px 0 0; white-space: normal; }
+  .chat-chart p { margin: 0 0 6px; font-weight: 600; font-size: .9rem; }
+  .chat-chart div { position: relative; height: 240px; }
   .pics { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; white-space: normal; }
   .pics figure { margin: 0; width: 130px; }
   .pics img { display: block; width: 100%; aspect-ratio: 5/7; object-fit: contain; }
@@ -140,7 +144,7 @@
 const $ = id => document.getElementById(id);
 const money = n => n.toLocaleString("en-US", {style: "currency", currency: "USD"});
 const money0 = n => n.toLocaleString("en-US", {style: "currency", currency: "USD", maximumFractionDigits: 0});
-let charts = [];
+let charts = [], chatCharts = [];
 
 function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
 
@@ -169,7 +173,7 @@ async function load() {
 }
 
 // Replies are only ever added as text, never as HTML. **bold** is the one bit of formatting shown.
-function addMessage(role, text, pictures = []) {
+function addMessage(role, text, pictures = [], drawn = []) {
   const div = document.createElement("div");
   div.className = "msg " + role;
   text.split(/\*\*([^*\n]+)\*\*/).forEach((part, i) => {
@@ -178,9 +182,24 @@ function addMessage(role, text, pictures = []) {
   });
   if (pictures.length) div.append(pictureRow(pictures));
   $("log").append(div);
-  // With pictures, start at the top of the answer so the words aren't scrolled out of view.
-  $("log").scrollTop = pictures.length ? div.offsetTop - $("log").offsetTop : $("log").scrollHeight;
+  drawn.forEach(c => chatChart(div, c));
+  // With pictures or a chart, start at the top of the answer so the words aren't scrolled out of view.
+  $("log").scrollTop = pictures.length || drawn.length ? div.offsetTop - $("log").offsetTop : $("log").scrollHeight;
   return div;
+}
+
+// A bar chart the agent asked for. The server only passes on numbers its tools returned.
+function chatChart(div, c) {
+  const box = document.createElement("figure"), title = document.createElement("p");
+  const holder = document.createElement("div"), canvas = document.createElement("canvas");
+  box.className = "chat-chart";
+  title.textContent = c.title;
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", c.title + ": " + c.labels.map((l, i) => l + " " + c.values[i]).join(", "));
+  holder.append(canvas); box.append(title, holder);
+  div.classList.add("has-chart"); div.append(box);
+  const usd = c.unit === "usd", fmt = usd ? money : v => v.toLocaleString();
+  chatCharts.push(bar(canvas, c.labels, c.values, css("--accent"), fmt, usd ? money0 : fmt));
 }
 
 // Example cards for a collecting term, from TCGplayer. One that won't load is dropped.
@@ -214,6 +233,7 @@ function showLeft(left) {
 async function loadChat() {
   const res = await fetch("/api/chat");
   const body = await res.json().catch(() => ({}));
+  chatCharts.forEach(c => c.destroy()); chatCharts = [];
   $("log").innerHTML = ""; $("examples").innerHTML = ""; $("chat-error").textContent = "";
   if (!res.ok) { $("chat-error").textContent = body.detail || "Chat isn't available."; return; }
   $("price-date").textContent = body.price_date ? ` Prices as of ${body.price_date}.` : "";
@@ -223,7 +243,7 @@ async function loadChat() {
   questionsLeft = null; showLeft(body.resting ? null : body.left);
   $("question").disabled = $("send").disabled = body.resting;
   $("question").maxLength = body.max_length;
-  body.messages.forEach(m => addMessage(m.role, m.text, m.pictures));
+  body.messages.forEach(m => addMessage(m.role, m.text, m.pictures, m.charts));
   body.examples.forEach(text => {
     const b = document.createElement("button");
     b.type = "button"; b.className = "plain"; b.textContent = text;
@@ -244,7 +264,7 @@ async function askQuestion(text) {
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Something went wrong.");
     waiting.remove();
-    addMessage("agent", body.answer, body.pictures);
+    addMessage("agent", body.answer, body.pictures, body.charts);
     showLeft(body.left);
     $("question").value = "";
   } catch (e) {
@@ -275,8 +295,8 @@ async function forget() {
   loadChat();
 }
 
-function bar(canvas, labels, data, color, fmt) {
-  return new Chart($(canvas), {
+function bar(canvas, labels, data, color, fmt, tickFmt = fmt) {
+  return new Chart(typeof canvas === "string" ? $(canvas) : canvas, {
     type: "bar",
     data: {labels, datasets: [{data, backgroundColor: color, borderRadius: 4}]},
     options: {
@@ -284,7 +304,7 @@ function bar(canvas, labels, data, color, fmt) {
       plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => fmt(c.parsed.y)}}},
       scales: {
         x: {ticks: {color: css("--muted")}, grid: {display: false}},
-        y: {ticks: {color: css("--muted"), callback: v => fmt(v)}, grid: {color: css("--line")}, beginAtZero: true}
+        y: {ticks: {color: css("--muted"), callback: v => tickFmt(v)}, grid: {color: css("--line")}, beginAtZero: true}
       }
     }
   });

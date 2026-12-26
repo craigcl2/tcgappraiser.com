@@ -34,7 +34,7 @@ class Conversation:
     def __init__(self):
         self.history: list = []
         self.amounts: set = set()
-        self.shown: list[dict] = []      # {role, text, pictures} for redrawing the page
+        self.shown: list[dict] = []      # {role, text, pictures, charts} for redrawing the page
         self.lock = threading.Lock()     # one question at a time
 
 
@@ -100,7 +100,7 @@ def ask(url: str, user_id: str, price_date: str, talk: Conversation, question: s
     ctx = _context(url, user_id, price_date)
     try:
         result = run_agent(ctx, question, model=model(), history=trim(talk.history) if talk.history else None,
-                           known_amounts=talk.amounts)
+                           known_amounts=talk.amounts, charts=True)
     finally:
         ctx.conn.close()
     if result["stopped"] == "model_error":
@@ -109,5 +109,7 @@ def ask(url: str, user_id: str, price_date: str, talk: Conversation, question: s
     talk.history, talk.amounts = result["messages"], result["amounts"]
     # Picked here from the terms looked up, so the model can't show the wrong card.
     shown = [p for t in result["terms"] for p in pictures(t)][:MAX_PICTURES] if result["stopped"] == "answered" else []
-    talk.shown += [{"role": "you", "text": question}, {"role": "agent", "text": result["answer"], "pictures": shown}]
+    # Charts come back only with an answer that passed the checks, and only of numbers the tools returned.
+    talk.shown += [{"role": "you", "text": question},
+                   {"role": "agent", "text": result["answer"], "pictures": shown, "charts": result.get("charts", [])}]
     return result, shown
