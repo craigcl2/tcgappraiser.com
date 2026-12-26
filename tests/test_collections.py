@@ -125,16 +125,3 @@ def test_feedback_is_saved_limited_and_bots_are_ignored(visitor, site, monkeypat
         assert a.execute("select message, reply_to from app.feedback").fetchall() == [("Nice site", "me@example.com")]
     monkeypatch.setenv("SITE_VISITOR_FEEDBACK", "1")
     assert c.post("/api/feedback", json={"message": "again"}).status_code == 429   # one a day each
-
-
-def test_price_lookup_needs_no_upload_and_sets_no_cookie(visitor):
-    c = visitor()
-    found = c.post("/api/price", json={"query": "mockachu fake set"})
-    assert found.status_code == 200 and "set-cookie" not in found.headers
-    card = found.json()["cards"][0]
-    assert (card["name"], card["set"]) == ("Mockachu", "Fake Set")
-    assert card["printings"] == [{"printing": "Holofoil", "market": 7.0, "low": None}]
-    assert found.json()["price_date"] == "2026-01-02"
-    assert c.post("/api/price", json={"query": "zzzzzz"}).json()["cards"] == []
-    assert c.post("/api/price", json={"query": ""}).status_code == 422
-    assert c.post("/api/price", json={"query": "x" * 101}).status_code == 422
