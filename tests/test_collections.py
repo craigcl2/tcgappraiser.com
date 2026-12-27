@@ -125,3 +125,12 @@ def test_feedback_is_saved_limited_and_bots_are_ignored(visitor, site, monkeypat
         assert a.execute("select message, reply_to from app.feedback").fetchall() == [("Nice site", "me@example.com")]
     monkeypatch.setenv("SITE_VISITOR_FEEDBACK", "1")
     assert c.post("/api/feedback", json={"message": "again"}).status_code == 429   # one a day each
+
+
+def test_every_page_has_the_tab_icon(visitor):
+    client = visitor()
+    for page in ["/", "/glossary", "/contact", "/privacy"]:
+        assert 'href="/static/favicon.svg"' in client.get(page).text, page
+    for icon in ["/static/favicon.svg", "/favicon.ico"]:
+        r = client.get(icon)
+        assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml"), icon
