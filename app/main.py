@@ -278,4 +278,10 @@ def privacy():
     return FileResponse(WEB_DIR / "privacy.html")
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    """For browsers and tools that ask for the icon at this address instead of reading the page's link."""
+    return FileResponse(WEB_DIR / "favicon.svg", media_type="image/svg+xml")
+
+
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
