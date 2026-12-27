@@ -53,12 +53,14 @@ def test_chat_works_without_an_upload(visitor, model):
     stranger = visitor()
     page = stranger.get("/api/chat")
     assert page.json()["messages"] == [] and page.json()["examples"] == chat.EXAMPLES
+    assert page.json()["collection_examples"] == []
     assert not stranger.cookies                                   # looking sets no cookie
     first = ask(stranger, "How many cards are there?")
     assert first.status_code == 200 and stranger.cookies.get("visitor")
     assert len(stranger.get("/api/chat").json()["messages"]) == 2              # asking does, so the chat continues
     upload(stranger, checklist(("Fakemon", "1/2", 1)))
-    assert stranger.get("/api/chat").json()["examples"] == chat.OWNER_EXAMPLES
+    after = stranger.get("/api/chat").json()
+    assert after["examples"] == chat.EXAMPLES and after["collection_examples"] == chat.COLLECTION_EXAMPLES
 
 
 def test_an_off_topic_question_is_declined(visitor, model, monkeypatch):
