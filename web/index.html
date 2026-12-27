@@ -69,6 +69,11 @@
   #chat-error { color: #c0352b; margin-top: 8px; }
   #chat-alert { margin: 10px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn-text); font-size: .9rem; }
   footer { margin-top: 28px; color: var(--muted); font-size: .8rem; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+  .tabs button { background: none; color: var(--muted); border-radius: 8px 8px 0 0; padding: 8px 16px; font-weight: 600;
+                 border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs button:hover { color: var(--text); }
+  .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
 </style>
 </head>
 <body>
@@ -77,6 +82,12 @@
   <p class="lede">Ask about Pokémon cards, look up current TCGplayer prices, or see what your whole collection is worth.
     This is an early beta – answers, matches and prices can be wrong, so treat them as a guide.<span id="price-date"></span></p>
 
+  <div class="tabs" role="tablist" aria-label="What to ask about">
+    <button type="button" role="tab" id="tab-cards" data-tab="cards" aria-controls="panel">Pokémon cards</button>
+    <button type="button" role="tab" id="tab-mine" data-tab="mine" aria-controls="panel">My collection</button>
+  </div>
+
+  <div id="panel" role="tabpanel">
   <div class="card">
     <p class="muted" id="chat-note" hidden></p>
     <div id="log" aria-live="polite"></div>
@@ -91,6 +102,7 @@
     <p class="muted more"><a href="/glossary">See all card terms</a>, with pictures</p>
   </div>
 
+  <div id="mine" hidden>
   <div class="card" id="upload">
     <h2>Have a whole collection?</h2>
     <div id="drop">
@@ -127,6 +139,8 @@
     <div class="card"><h2>Value by generation</h2><div class="chart-box"><canvas id="c-value"></canvas></div></div>
     <p class="muted">Values use TCGplayer market price and count only cards matched with confidence; cards not confidently priced are excluded.
       Prices are for a single copy in the matched printing, which may differ from your card's condition.</p>
+  </div>
+  </div>
   </div>
 
   <footer>
@@ -169,7 +183,9 @@ async function load() {
   const res = await fetch("/api/collection");
   const body = await res.json().catch(() => ({}));
   if (!res.ok) return showError(body.detail || "Something went wrong.");
-  if (!body.empty) render(body);
+  if (body.empty) return;
+  render(body);
+  if (!location.hash) showTab("mine");   // returning with saved cards opens on them
 }
 
 // Replies are only ever added as text, never as HTML. **bold** is the one bit of formatting shown.
@@ -244,13 +260,41 @@ async function loadChat() {
   $("question").disabled = $("send").disabled = body.resting;
   $("question").maxLength = body.max_length;
   body.messages.forEach(m => addMessage(m.role, m.text, m.pictures, m.charts));
-  body.examples.forEach(text => {
+  examples = {cards: body.examples, mine: body.collection_examples || []};
+  resting = body.resting;
+  showExamples();
+}
+
+// Both tabs share one chat. The tab picks the example questions and whether the collection part shows.
+const PLACEHOLDER = {cards: "Prices, sets, rare cards, collecting terms…", mine: "Your cards, their value, what's missing…"};
+let tab = "cards", examples = {cards: [], mine: []}, resting = false;
+
+function showExamples() {
+  $("examples").innerHTML = "";
+  examples[tab].forEach(text => {
     const b = document.createElement("button");
     b.type = "button"; b.className = "plain"; b.textContent = text;
     b.onclick = () => askQuestion(text);
-    b.disabled = body.resting;
+    b.disabled = resting;
     $("examples").append(b);
   });
+}
+
+function showTab(name) {
+  tab = name;
+  document.querySelectorAll("[role=tab]").forEach(t => {
+    const on = t.dataset.tab === name;
+    t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1;
+    if (on) $("panel").setAttribute("aria-labelledby", t.id);
+  });
+  $("mine").hidden = name !== "mine";
+  $("question").placeholder = PLACEHOLDER[name];
+  showExamples();
+}
+
+function pickTab(name) {
+  showTab(name);
+  history.replaceState(null, "", name === "mine" ? "#collection" : location.pathname + location.search);
 }
 
 async function askQuestion(text) {
@@ -342,6 +386,15 @@ function render(r) {
   $("results").style.display = "block";
 }
 
+document.querySelectorAll("[role=tab]").forEach(t => {
+  t.onclick = () => pickTab(t.dataset.tab);
+  t.onkeydown = e => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const other = document.querySelector(`[role=tab]:not([data-tab=${t.dataset.tab}])`);
+    pickTab(other.dataset.tab); other.focus();
+  };
+});
+showTab(location.hash === "#collection" ? "mine" : "cards");
 $("forget").onclick = forget;
 $("erase").onclick = eraseChats;
 $("sample").onclick = async () => {

@@ -22,8 +22,8 @@ MAX_CONVERSATIONS = 200
 MAX_PICTURES = 6              # example cards under one answer
 EXAMPLES = ["What are the 10 most expensive Pokémon cards?", "How many Pokémon cards are there?",
             "How much is a full Jungle set?"]
-OWNER_EXAMPLES = ["What is my collection worth?", "What are my 5 most expensive cards?",
-                  "What would it cost to finish Jungle?", "What are the 10 most expensive Pokémon cards?"]
+COLLECTION_EXAMPLES = ["What is my collection worth?", "What are my 5 most expensive cards?",
+                       "What would it cost to finish Jungle?"]     # shown on the My collection tab once cards are saved
 UNAVAILABLE = "The model isn't available right now."
 
 # Spreadsheet contents stay out of the logs unless asked for while debugging.
