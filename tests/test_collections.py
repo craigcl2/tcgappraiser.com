@@ -129,8 +129,12 @@ def test_feedback_is_saved_limited_and_bots_are_ignored(visitor, site, monkeypat
 
 def test_every_page_has_the_tab_icon(visitor):
     client = visitor()
+    links = ['href="/favicon.ico"', 'href="/static/favicon.svg"', 'rel="apple-touch-icon" href="/apple-touch-icon.png"']
     for page in ["/", "/glossary", "/contact", "/privacy"]:
-        assert 'href="/static/favicon.svg"' in client.get(page).text, page
-    for icon in ["/static/favicon.svg", "/favicon.ico"]:
+        text = client.get(page).text
+        assert all(link in text for link in links), page
+    icons = {"/static/favicon.svg": ("image/svg+xml", b"<svg"), "/favicon.ico": ("image/x-icon", b"\0\0\1\0"),
+             "/apple-touch-icon.png": ("image/png", b"\x89PNG")}
+    for icon, (kind, start) in icons.items():
         r = client.get(icon)
-        assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml"), icon
+        assert r.status_code == 200 and r.headers["content-type"].startswith(kind) and r.content.startswith(start), icon

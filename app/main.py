@@ -278,10 +278,16 @@ def privacy():
     return FileResponse(WEB_DIR / "privacy.html")
 
 
+# Tab icons. Modern browsers use favicon.svg; Safari, older browsers and tools that ask at these fixed
+# addresses get favicon.ico (16, 32 and 48 px), and iPhone home-screen shortcuts get the 180 px PNG.
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon():
-    """For browsers and tools that ask for the icon at this address instead of reading the page's link."""
-    return FileResponse(WEB_DIR / "favicon.svg", media_type="image/svg+xml")
+    return FileResponse(WEB_DIR / "favicon.ico", media_type="image/x-icon")
+
+
+@app.get("/apple-touch-icon.png", include_in_schema=False)
+def touch_icon():
+    return FileResponse(WEB_DIR / "apple-touch-icon.png", media_type="image/png")
 
 
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
