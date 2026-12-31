@@ -234,7 +234,7 @@ def test_a_term_comes_with_its_example_cards(visitor, model, monkeypatch):
 
 
 def test_a_chart_comes_with_its_answer(visitor, model, monkeypatch):
-    drawn = [{"title": "Cards per generation", "unit": "count", "labels": ["Gen 1", "Gen 2"], "values": [1200, 1500]}]
+    drawn = [{"kind": "line", "title": "Cards per generation", "unit": "count", "labels": ["Gen 1", "Gen 2"], "values": [1200, 1500]}]
     asked = {}
 
     def run(*a, **k):
@@ -243,7 +243,7 @@ def test_a_chart_comes_with_its_answer(visitor, model, monkeypatch):
                 "tools_used": ["count_cards", "show_chart"], "messages": [], "amounts": set()}
     a = visitor()
     monkeypatch.setattr(chat, "run_agent", run)
-    assert ask(a, "Bar chart of cards per generation").json()["charts"] == drawn and asked["charts"] is True
+    assert ask(a, "Line chart of cards per generation").json()["charts"] == drawn and asked["charts"] is True
     assert a.get("/api/chat").json()["messages"][1]["charts"] == drawn                        # still there on a reload
 
 

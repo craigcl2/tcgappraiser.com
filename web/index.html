@@ -11,10 +11,12 @@
   :root {
     --bg: #f6f7f9; --card: #fff; --text: #1c2330; --muted: #5d6779; --line: #e3e6eb;
     --accent: #2f6fed; --accent-2: #12a07a; --warn-bg: #fff4d6; --warn-text: #6b4e00;
+    --slices: #257de0 #f47230 #00b894 #f2a600 #ee7fac #008a17 #6a4ce2 #ec4647 #1b64be #a8641b #0b8f9c #a3267a;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #11151c; --card: #1a202a; --text: #e7ebf2; --muted: #9aa5b8; --line: #2a3240;
-            --accent: #6b9bff; --accent-2: #3cc9a0; --warn-bg: #3a3012; --warn-text: #f2d98a; }
+            --accent: #6b9bff; --accent-2: #3cc9a0; --warn-bg: #3a3012; --warn-text: #f2d98a;
+            --slices: #338ced #e76624 #00a888 #d28e05 #e24d8b #0aac23 #9887ef #eb6263 #2f78d0 #b0702a #12a0b0 #b8489a; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
@@ -56,6 +58,8 @@
   .chat-chart { margin: 10px 0 0; white-space: normal; }
   .chat-chart p { margin: 0 0 6px; font-weight: 600; font-size: .9rem; }
   .chat-chart div { position: relative; height: 240px; }
+  .chat-chart .pie { height: 260px; }
+  @media (max-width: 700px) { .chat-chart .pie { height: 420px; } }
   .pics { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; white-space: normal; }
   .pics figure { margin: 0; width: 130px; }
   .pics img { display: block; width: 100%; aspect-ratio: 5/7; object-fit: contain; }
@@ -208,18 +212,20 @@ function addMessage(role, text, pictures = [], drawn = []) {
   return div;
 }
 
-// A bar chart the agent asked for. The server only passes on numbers its tools returned.
+// A bar, line or pie chart the agent asked for. The server only passes on numbers its tools returned.
 function chatChart(div, c) {
   const box = document.createElement("figure"), title = document.createElement("p");
   const holder = document.createElement("div"), canvas = document.createElement("canvas");
-  box.className = "chat-chart";
+  const kind = c.kind || "bar";
+  box.className = "chat-chart"; holder.className = kind;
   title.textContent = c.title;
   canvas.setAttribute("role", "img");
   canvas.setAttribute("aria-label", c.title + ": " + c.labels.map((l, i) => l + " " + c.values[i]).join(", "));
   holder.append(canvas); box.append(title, holder);
   div.classList.add("has-chart"); div.append(box);
   const usd = c.unit === "usd", fmt = usd ? money : v => v.toLocaleString();
-  chatCharts.push(bar(canvas, c.labels, c.values, css("--accent"), fmt, usd ? money0 : fmt));
+  chatCharts.push(kind === "pie" ? pie(canvas, c.labels, c.values, fmt)
+    : plot(kind, canvas, c.labels, c.values, css("--accent"), fmt, usd ? money0 : fmt));
 }
 
 // Example cards for a collecting term, from TCGplayer. One that won't load is dropped.
@@ -343,16 +349,35 @@ async function forget() {
   loadChat();
 }
 
-function bar(canvas, labels, data, color, fmt, tickFmt = fmt) {
+function plot(type, canvas, labels, data, color, fmt, tickFmt = fmt) {      // type: bar or line
+  const style = type === "line" ? {borderColor: color, borderWidth: 2, pointRadius: 4, pointHoverRadius: 6, pointHitRadius: 20} : {borderRadius: 4};
   return new Chart(typeof canvas === "string" ? $(canvas) : canvas, {
-    type: "bar",
-    data: {labels, datasets: [{data, backgroundColor: color, borderRadius: 4}]},
+    type,
+    data: {labels, datasets: [{data, backgroundColor: color, ...style}]},
     options: {
       maintainAspectRatio: false,
       plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => fmt(c.parsed.y)}}},
       scales: {
         x: {ticks: {color: css("--muted")}, grid: {display: false}},
         y: {ticks: {color: css("--muted"), callback: v => tickFmt(v)}, grid: {color: css("--line")}, beginAtZero: true}
+      }
+    }
+  });
+}
+
+// The legend gives each slice's value and share, so nobody has to judge it by angle or color alone.
+function pie(canvas, labels, data, fmt) {
+  const total = data.reduce((a, b) => a + b, 0), share = v => (100 * v / total).toFixed(1) + "%";
+  const narrow = matchMedia("(max-width: 700px)").matches;
+  return new Chart(canvas, {
+    type: "pie",
+    data: {labels: labels.map((l, i) => `${l}: ${fmt(data[i])} (${share(data[i])})`),
+           datasets: [{data, backgroundColor: css("--slices").split(" "), borderColor: css("--card"), borderWidth: 2}]},
+    options: {
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {position: narrow ? "bottom" : "right", labels: {color: css("--text"), boxWidth: 10, boxHeight: 10, padding: 7}},
+        tooltip: {callbacks: {title: () => "", label: c => c.label}}
       }
     }
   });
@@ -384,8 +409,8 @@ function render(r) {
   charts.forEach(c => c.destroy());
   const labels = r.by_generation.map(g => g.label);
   charts = [
-    bar("c-cards", labels, r.by_generation.map(g => g.cards), css("--accent"), v => v.toLocaleString()),
-    bar("c-value", labels, r.by_generation.map(g => g.value), css("--accent-2"), money0),
+    plot("bar", "c-cards", labels, r.by_generation.map(g => g.cards), css("--accent"), v => v.toLocaleString()),
+    plot("bar", "c-value", labels, r.by_generation.map(g => g.value), css("--accent-2"), money0),
   ];
   $("results").style.display = "block";
 }
