@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from .matcher import CONFIDENT
 
 TOP_N = 10
+HISTORY_DAYS = 30             # past prices are offered once the loaded days span this many
 
 
 @contextmanager
@@ -58,6 +59,12 @@ def price_date(conn) -> str | None:
     """The newest price date, or None before the first price copy."""
     day = conn.execute("select max(price_date) from tcgplayer.import_runs where status = 'succeeded'").fetchone()[0]
     return str(day) if day else None
+
+
+def has_history(conn) -> bool:
+    """Whether past prices are loaded. A few days don't count: they pile up daily even without the history copy."""
+    return conn.execute("select coalesce(max(price_date) - min(price_date), 0) >= %s from tcgplayer.import_runs "
+                        "where status = 'succeeded'", (HISTORY_DAYS,)).fetchone()[0]
 
 
 def has_cards(conn, user_id: str) -> bool:

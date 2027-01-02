@@ -350,7 +350,7 @@ async function forget() {
 }
 
 function plot(type, canvas, labels, data, color, fmt, tickFmt = fmt) {      // type: bar or line
-  const style = type === "line" ? {borderColor: color, borderWidth: 2, pointRadius: 4, pointHoverRadius: 6, pointHitRadius: 20} : {borderRadius: 4};
+  const style = type === "line" ? {borderColor: color, borderWidth: 2, pointRadius: data.length > 15 ? 0 : 4, pointHoverRadius: 6, pointHitRadius: 20} : {borderRadius: 4};
   return new Chart(typeof canvas === "string" ? $(canvas) : canvas, {
     type,
     data: {labels, datasets: [{data, backgroundColor: color, ...style}]},
@@ -359,7 +359,7 @@ function plot(type, canvas, labels, data, color, fmt, tickFmt = fmt) {      // t
       plugins: {legend: {display: false}, tooltip: {callbacks: {label: c => fmt(c.parsed.y)}}},
       scales: {
         x: {ticks: {color: css("--muted")}, grid: {display: false}},
-        y: {ticks: {color: css("--muted"), callback: v => tickFmt(v)}, grid: {color: css("--line")}, beginAtZero: true}
+        y: {ticks: {color: css("--muted"), callback: v => tickFmt(v)}, grid: {color: css("--line")}, beginAtZero: type === "bar"}
       }
     }
   });

@@ -13,6 +13,8 @@ from collection_agent.tools.catalog import Catalog
 from collection_agent.tools.db import connect
 from collection_agent.tools.glossary import pictures
 
+from . import store
+
 log = logging.getLogger("chat")
 
 MAX_QUESTION = 500            # characters
@@ -24,6 +26,9 @@ EXAMPLES = ["What are the 10 most expensive Pokémon cards?", "How many Pokémon
             "How much is a full Jungle set?"]
 COLLECTION_EXAMPLES = ["What is my collection worth?", "What are my 5 most expensive cards?",
                        "What would it cost to finish Jungle?"]     # shown on the My collection tab once cards are saved
+# Added to the two lists above when past prices are loaded.
+HISTORY_EXAMPLE = "Chart the price of Base Set Charizard 4/102 over the last year"
+COLLECTION_HISTORY_EXAMPLE = "How has my collection's value changed this year?"
 UNAVAILABLE = "The model isn't available right now."
 
 # Spreadsheet contents stay out of the logs unless asked for while debugging.
@@ -88,7 +93,7 @@ def catalog(conn, url: str, price_date: str) -> Catalog:
 
 def _context(url: str, user_id: str, price_date: str) -> ToolContext:
     conn = connect(url)
-    return ToolContext(conn, catalog(conn, url, price_date), Scope.for_user(user_id))
+    return ToolContext(conn, catalog(conn, url, price_date), Scope.for_user(user_id, history=store.has_history(conn)))
 
 
 class ModelUnavailable(Exception):

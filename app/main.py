@@ -173,9 +173,10 @@ def chat_so_far(request: Request):
     user = _visitor(request)
     with _reader() as conn:
         day, owner = _price_date(conn), bool(user) and store.has_cards(conn, user)
+        past = store.has_history(conn)
     hosted = limits.applies_to_chat(chat.model())
-    return {"price_date": day, "model": chat.model(), "examples": chat.EXAMPLES,
-            "collection_examples": chat.COLLECTION_EXAMPLES if owner else [],
+    return {"price_date": day, "model": chat.model(), "examples": chat.EXAMPLES + [chat.HISTORY_EXAMPLE] * past,
+            "collection_examples": chat.COLLECTION_EXAMPLES + [chat.COLLECTION_HISTORY_EXAMPLE] * past if owner else [],
             "max_length": chat.MAX_QUESTION, "messages": chat.conversations.get(user).shown if user else [],
             "resting": hosted and _limited(lambda conn: limits.resting(conn)),
             "left": _limited(limits.questions_left, user or "") if hosted else None}

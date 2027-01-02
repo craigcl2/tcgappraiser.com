@@ -254,3 +254,41 @@ def test_the_glossary_page_lists_every_term(visitor):
     assert page.text.count("<section id=") == len(TERMS)
     assert page.text.count("<img ") == sum(map(len, PICTURES.values()))
     assert 'href="/glossary"' in visitor().get("/").text
+
+
+@pytest.fixture
+def past(site):
+    """Past prices for the made-up cards, taken away again afterwards."""
+    with psycopg.connect(site["admin"], autocommit=True) as c:
+        c.execute("insert into tcgplayer.prices (product_id, printing_id, price_date, market_price) values (1, 10, '2025-11-01', 3)")
+        c.execute("insert into tcgplayer.import_runs (price_date, status) values ('2025-11-01', 'succeeded')")
+        yield
+        c.execute("delete from tcgplayer.prices where price_date = '2025-11-01'")
+        c.execute("delete from tcgplayer.import_runs where price_date = '2025-11-01'")
+
+
+def offered(monkeypatch, client):
+    """The scope the agent is given for a question."""
+    scopes = []
+    real = chat.run_agent
+    monkeypatch.setattr(chat, "run_agent", lambda ctx, *a, **kw: scopes.append(ctx.scope) or real(ctx, *a, **kw))
+    ask(client, "What is it worth?")
+    return scopes[0]
+
+
+def test_history_is_offered_only_when_it_is_loaded(visitor, model, monkeypatch):
+    a = visitor()
+    assert chat.HISTORY_EXAMPLE not in a.get("/api/chat").json()["examples"]
+    scope = offered(monkeypatch, a)
+    assert scope.current_only and scope.public
+
+
+def test_with_history_loaded(visitor, model, monkeypatch, past):
+    a = visitor()
+    upload(a, checklist(("Fakemon", "1/2", 2)))
+    page = a.get("/api/chat").json()
+    assert page["price_date"] == "2026-01-02"                       # still the newest day
+    assert page["examples"][-1] == chat.HISTORY_EXAMPLE and page["collection_examples"][-1] == chat.COLLECTION_HISTORY_EXAMPLE
+    assert a.get("/api/collection").json()["total_value"] == 10      # and today's value, not both days'
+    scope = offered(monkeypatch, a)
+    assert not scope.current_only and scope.public                  # still a visitor, with the topic check

@@ -1,6 +1,6 @@
 # tcgappraiser.com
 
-Ask about Pokémon cards and their current prices in plain English, or upload a Pokémon TCG checklist workbook and see what the collection is worth. Early beta, live at <https://tcgappraiser.com>.
+Ask about Pokémon cards and their current and past prices in plain English, or upload a Pokémon TCG checklist workbook and see what the collection is worth. Early beta, live at <https://tcgappraiser.com>.
 
 > This product uses TCGplayer data but is not endorsed or certified by TCGplayer.
 
@@ -28,14 +28,14 @@ Set up the database below, then start the server and open <http://localhost:8000
 
 ## The site database
 
-The chat agent reads its own small PostgreSQL database: the card catalog, the newest day's prices and each user's cards. It needs the PostgreSQL server programs.
+The chat agent reads its own small PostgreSQL database: the card catalog, daily prices and each user's cards. It needs the PostgreSQL server programs.
 
 ```powershell
 .venv\Scripts\python tools\site_db.py init
 .venv\Scripts\python tools\site_db.py refresh
 ```
 
-`init` runs once and writes the connection settings to `.env`. `refresh` copies the newest prices from your local price database, which it only reads. After a reboot, run `site_db.py start`. After pulling database changes, run `site_db.py migrate`.
+`init` runs once and writes the connection settings to `.env`. `refresh` adds the newest prices from your local price database, which it only reads. `history` copies the earlier days too, once; `--since 2026-09-01` copies fewer. Chat answers questions about past prices once at least 30 days are loaded. After a reboot, run `site_db.py start`. After pulling database changes, run `site_db.py migrate`.
 
 Uploads are written by a separate account that can change only the visitor's own rows. The chat account can only read.
 

@@ -35,7 +35,7 @@ deploy\refresh-remote.ps1 -Server ubuntu@<ip> -Key <key.pem> -Task remote-init
 deploy\refresh-remote.ps1 -Server ubuntu@<ip> -Key <key.pem>
 ```
 
-The first command creates the database and writes `data/server.env` (passwords for the site). The second copies the newest prices from your local database.
+The first command creates the database and writes `data/server.env` (passwords for the site). The second copies the newest prices from your local database. To offer past prices too, see [Price history](#price-history).
 
 **6. Send the settings and add the Bedrock key.**
 
@@ -53,6 +53,19 @@ deploy\push.ps1 -Server ubuntu@<ip> -Key <key.pem>
 ```
 
 It prints `active` and `{"ok":true}` when the site is up. Open <https://tcgappraiser.com>; the certificate arrives within a minute of the DNS record resolving.
+
+## Price history
+
+Once, after the daily copy works:
+
+```powershell
+ssh -i <key.pem> ubuntu@<ip> df -h /
+deploy\refresh-remote.ps1 -Server ubuntu@<ip> -Key <key.pem> -Task remote-history
+```
+
+The first command shows the free disk space. All the history since February 2024 takes about 7 GB, so have at least 15 GB free. To copy less, add `-Options --since,2026-01-01`. The copy can be stopped and run again with the same options, and the site works as before until it finishes. Then chat offers past prices on its own, no restart. The daily copy keeps adding to it.
+
+Don't run an older version of `tools/site_db.py` afterwards: before January 2027 its daily copy deleted all prices but the newest day's.
 
 ## Keeping it running
 

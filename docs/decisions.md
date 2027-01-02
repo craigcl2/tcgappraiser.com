@@ -2,6 +2,8 @@
 
 What was decided, when and why, newest first. The pull request has the details. Decisions about the chat agent are in [its own log](https://github.com/craigcl2/tcgappraise-agent/blob/main/docs/decisions.md).
 
+- **2027-01-01 – Past prices can be asked about in chat**, for one card or a visitor's own collection, with line charts. Questions about price changes across all cards are left for later. (PR 16)
+- **2027-01-01 – The server keeps every day's prices.** The morning copy adds days instead of replacing them, and the earlier ones are copied once. Visitors are offered history only after 30 days of prices are loaded, so the code can go live before the data. (PR 16)
 - **2026-12-30 – Price history is not on the site yet.** The server holds only the newest day's prices. TCGplayer's terms allow showing history and the server has room, so it can be added later. (no code)
 - **2026-12-30 – Line and pie charts as well as bars in chat.** (PR 14)
 - **2026-12-27 – Two tabs, Pokémon cards and My collection, share one chat.** (PR 10)
