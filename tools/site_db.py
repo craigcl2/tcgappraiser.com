@@ -1,19 +1,22 @@
 """
-The website's own database: the card catalog, the newest day's prices and the per-user tables.
+The website's own database: the card catalog, daily prices and the per-user tables.
 
     python tools/site_db.py init      # once: create a private PostgreSQL server in data/pg
     python tools/site_db.py migrate   # after pulling changes: add or update accounts and rules
     python tools/site_db.py start     # after a reboot
-    python tools/site_db.py refresh   # copy the newest prices from your local database
+    python tools/site_db.py refresh   # add the newest prices from your local database
+    python tools/site_db.py history   # once: copy the earlier prices too (--since YYYY-MM-DD for fewer)
     python tools/site_db.py stop
 
     python tools/site_db.py remote-init      # the same, on the AWS server, through an SSH tunnel
     python tools/site_db.py remote-refresh   # (use deploy/refresh-remote.ps1, which opens the tunnel)
+    python tools/site_db.py remote-history
 
-The source database is only read. The copy is one-way and replaces the previous day's prices.
+The source database is only read. The copy is one-way and keeps the days already there.
 Needs the PostgreSQL server programs and a tcgplayer-prices checkout next to this folder (for schema.sql).
 """
 import argparse
+import datetime as dt
 import glob
 import os
 import secrets
@@ -37,40 +40,117 @@ DB_NAME = "tcg_site"
 PORT = 5440
 SERVER_ENV = ROOT / "data" / "server.env"      # settings to send to the server; holds passwords
 
-LATEST = "(select max(price_date) from tcgplayer.import_runs where status = 'succeeded')"
-# What the agent's tools read, in an order that satisfies the foreign keys. extended_data and
-# image_url stay behind: no tool uses them and they are most of the size.
-COPIES = [
-    ("generations", ["generation", "region", "series"], ""),
-    ("sets", ["set_id", "name", "abbreviation", "generation", "release_date", "sort_order", "is_supplemental"], ""),
-    ("cards", ["product_id", "set_id", "name", "clean_name", "number", "rarity", "url"], ""),
-    ("printings", ["printing_id", "name", "display_order"], ""),
-    ("prices", ["product_id", "printing_id", "price_date", "market_price", "low_price", "mid_price", "high_price",
-                "direct_low_price"], f"where price_date = {LATEST}"),
+# What the agent's tools read, in an order that satisfies the foreign keys: table, key, other columns.
+# extended_data and image_url stay behind: no tool uses them and they are most of the size.
+CATALOG = [
+    ("generations", "generation", ["region", "series"]),
+    ("sets", "set_id", ["name", "abbreviation", "generation", "release_date", "sort_order", "is_supplemental"]),
+    ("cards", "product_id", ["set_id", "name", "clean_name", "number", "rarity", "url"]),
+    ("printings", "printing_id", ["name", "display_order"]),
 ]
+TABLES = [t for t, _, _ in CATALOG] + ["prices", "import_runs"]
+PRICES = "product_id, printing_id, price_date, market_price, low_price, mid_price, high_price, direct_low_price"
+DAYS = "select distinct price_date from tcgplayer.import_runs where status = 'succeeded'"
+CHUNK = 1000                 # cards per step of the history copy
+# Every card's price on one day, without reading the rest: what collection values and top movers need.
+DAY_INDEX = ("create index if not exists prices_by_day on tcgplayer.prices (price_date, product_id, printing_id) "
+             "include (market_price)")
+
+
+def _pipe(source, target, select: str, into: str, params=()) -> None:
+    with source.cursor().copy(f"copy ({select}) to stdout", params) as out, \
+            target.cursor().copy(f"copy {into} from stdin") as dest:
+        for block in out:
+            dest.write(block)
+
+
+def _days(conn) -> list:
+    return sorted(r[0] for r in conn.execute(DAYS).fetchall())
+
+
+def _sync_catalog(source, target) -> dict:
+    """Make the target's sets, cards and printings match the source's, without touching the prices of cards that stay."""
+    counts = {}
+    for table, key, columns in CATALOG:
+        cols = ", ".join([key, *columns])
+        target.execute(f"create temp table new_{table} on commit drop as select {cols} from tcgplayer.{table} limit 0")
+        _pipe(source, target, f"select {cols} from tcgplayer.{table}", f"new_{table} ({cols})")
+    # A card the source dropped has no prices there either.
+    target.execute("create temp table gone on commit drop as select product_id from tcgplayer.cards "
+                   "where product_id not in (select product_id from new_cards)")
+    target.execute("delete from tcgplayer.prices where product_id in (select product_id from gone)")
+    target.execute("delete from tcgplayer.cards where product_id in (select product_id from gone)")
+    for table, key, columns in CATALOG:
+        cols, mine = ", ".join([key, *columns]), ", ".join(f"t.{c}" for c in columns)
+        theirs = ", ".join(f"excluded.{c}" for c in columns)
+        target.execute(f"insert into tcgplayer.{table} as t ({cols}) select {cols} from new_{table} "
+                       f"on conflict ({key}) do update set {', '.join(f'{c} = excluded.{c}' for c in columns)} "
+                       f"where ({mine}) is distinct from ({theirs})")
+        counts[table] = target.execute(f"select count(*) from tcgplayer.{table}").fetchone()[0]
+    target.execute("delete from tcgplayer.sets where set_id not in (select set_id from new_sets)")
+    return counts
 
 
 def copy_catalog(source: psycopg.Connection, target: psycopg.Connection) -> dict:
-    """Replace the target's catalog and prices with the source's newest. All or nothing."""
-    counts = {}
+    """Bring the target's catalog up to date and add the days of prices it is missing. All or nothing.
+
+    Days before the target's oldest are left to copy_history. With no new day, the newest is copied again,
+    because the downloader can run twice in a day.
+    """
     with source.transaction(), target.transaction():
         source.execute("set transaction isolation level repeatable read read only")
-        day = source.execute(f"select {LATEST}").fetchone()[0]
-        if day is None:
+        days, have = _days(source), _days(target)
+        if not days:
             raise RuntimeError("The source database has no successful price import.")
-        tables = ", ".join(f"tcgplayer.{t}" for t, _, _ in COPIES)
-        target.execute(f"truncate {tables}, tcgplayer.import_runs")
-        for table, columns, where in COPIES:
-            cols = ", ".join(columns)
-            with source.cursor().copy(f"copy (select {cols} from tcgplayer.{table} {where}) to stdout") as out, \
-                    target.cursor().copy(f"copy tcgplayer.{table} ({cols}) from stdin") as into:
-                for block in out:
-                    into.write(block)
-            counts[table] = target.execute(f"select count(*) from tcgplayer.{table}").fetchone()[0]
-        target.execute("insert into tcgplayer.import_runs (price_date, status, finished_at) "
-                       "values (%s, 'succeeded', now())", (day,))
-    counts["price_date"] = str(day)
+        counts = _sync_catalog(source, target)
+        todo = [d for d in days if have and d > have[0] and d not in have] or days[-1:]
+        for day in todo:
+            target.execute("delete from tcgplayer.prices where price_date = %s", (day,))
+            _pipe(source, target, f"select {PRICES} from tcgplayer.prices where price_date = %s", f"tcgplayer.prices ({PRICES})", (day,))
+            if day not in have:
+                _mark_loaded(target, [day])
+        counts["prices"] = target.execute("select count(*) from tcgplayer.prices where price_date = %s", (days[-1],)).fetchone()[0]
+    counts["days_added"] = len([d for d in todo if d not in have])
+    counts["price_date"] = str(days[-1])
     return counts
+
+
+def _mark_loaded(target, days: list) -> None:
+    target.execute("insert into tcgplayer.import_runs (price_date, status, finished_at) "
+                   "select unnest(%s::date[]), 'succeeded', now()", (days,))
+
+
+def copy_history(source: psycopg.Connection, target: psycopg.Connection, since=None, say=print) -> int:
+    """Copy the days before the target's oldest. Returns how many days were added.
+
+    Goes card by card, so one card's prices sit together on disk and its history is quick to read. Each step is
+    saved, and cards already there are skipped, so it is safe to stop and run again (with the same `since`). The days are marked as
+    loaded only at the end: until then the site works as before.
+    """
+    have = _days(target)
+    if not have:
+        raise RuntimeError("Run refresh first.")
+    days = [d for d in _days(source) if d < have[0] and (since is None or d >= since)]
+    if not days:
+        return 0
+    cards = [r[0] for r in target.execute("select product_id from tcgplayer.cards order by 1").fetchall()]
+    for i in range(0, len(cards), CHUNK):
+        with target.transaction():
+            # Checked card by card: new cards may have arrived since a run that stopped halfway.
+            todo = [r[0] for r in target.execute(
+                "select id from unnest(%s::bigint[]) id where not exists (select 1 from tcgplayer.prices "
+                "where product_id = id and price_date < %s)", (cards[i:i + CHUNK], have[0])).fetchall()]
+            if todo:
+                _pipe(source, target, f"select {PRICES} from tcgplayer.prices where product_id = any(%s) "
+                      "and price_date between %s and %s and price_date in "
+                      "(select price_date from tcgplayer.import_runs where status = 'succeeded') order by product_id, printing_id, price_date",
+                      f"tcgplayer.prices ({PRICES})", (todo, days[0], days[-1]))
+        say(f"{min(i + CHUNK, len(cards)):,} of {len(cards):,} cards")
+    say("Building the index by day ...")
+    target.execute(DAY_INDEX)
+    target.execute("vacuum (analyze) tcgplayer.prices")
+    _mark_loaded(target, days)
+    return len(days)
 
 
 def create_schema(conn: psycopg.Connection, schema_sql: str) -> None:
@@ -80,7 +160,7 @@ def create_schema(conn: psycopg.Connection, schema_sql: str) -> None:
         conn.execute("set search_path to public")
         conn.execute((resources.files("collection_agent") / "sql" / "app_schema.sql").read_text(encoding="utf-8"))
         # schema.sql turns row-level security on with no rules, which hides every row from app_reader.
-        for table in [t for t, _, _ in COPIES] + ["import_runs"]:
+        for table in TABLES:
             conn.execute(f"create policy chat_reads on tcgplayer.{table} for select to app_reader using (true)")
         conn.execute(WRITER_SQL.read_text(encoding="utf-8"))
 
@@ -169,7 +249,8 @@ def _setting(name: str) -> str:
     return value
 
 
-def refresh(target_url: str | None = None) -> None:
+def _both(target_url: str | None):
+    """Connections to the local price database and the site's."""
     source_url = (os.environ.get("SOURCE_DATABASE_URL") or dotenv_values(ENV_FILE).get("SOURCE_DATABASE_URL")
                   or dotenv_values(AGENT_ENV).get("AGENT_DATABASE_URL"))
     if not source_url:
@@ -177,10 +258,21 @@ def refresh(target_url: str | None = None) -> None:
     target_url = target_url or _setting("SITE_ADMIN_DATABASE_URL")
     if urlsplit(source_url)[1:3] == urlsplit(target_url)[1:3]:
         raise SystemExit("Source and target are the same database.")
-    with psycopg.connect(source_url, autocommit=True) as source, \
-            psycopg.connect(target_url, autocommit=True) as target:
+    return psycopg.connect(source_url, autocommit=True), psycopg.connect(target_url, autocommit=True)
+
+
+def refresh(target_url: str | None = None) -> None:
+    source, target = _both(target_url)
+    with source, target:
         counts = copy_catalog(source, target)
+        target.execute("vacuum (analyze) tcgplayer.prices")          # keeps the by-day index quick for the new day
     print("Copied " + ", ".join(f"{k}: {v}" for k, v in counts.items()))
+
+
+def history(target_url: str | None = None, since: dt.date | None = None) -> None:
+    source, target = _both(target_url)
+    with source, target:
+        print(f"Added {copy_history(source, target, since)} earlier days.")
 
 
 def _remote_url(database: str) -> str:
@@ -223,12 +315,22 @@ def remote_refresh() -> None:
     refresh(_remote_url(DB_NAME))
 
 
+def remote_history(since: dt.date | None = None) -> None:
+    history(_remote_url(DB_NAME), since)
+
+
 def main():
     commands = {"init": init, "migrate": migrate, "start": start, "stop": stop, "refresh": refresh,
-                "remote-init": remote_init, "remote-refresh": remote_refresh}
+                "remote-init": remote_init, "remote-refresh": remote_refresh,
+                "history": history, "remote-history": remote_history}
     ap = argparse.ArgumentParser(description="The website's database.")
     ap.add_argument("command", choices=list(commands))
-    commands[ap.parse_args().command]()
+    ap.add_argument("--since", type=dt.date.fromisoformat, help="history: the first day to copy (default: all of them)")
+    a = ap.parse_args()
+    if a.command in ("history", "remote-history"):
+        commands[a.command](since=a.since)
+    else:
+        commands[a.command]()
 
 
 if __name__ == "__main__":

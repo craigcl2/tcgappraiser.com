@@ -4,12 +4,13 @@
 #
 #   deploy\refresh-remote.ps1 -Server ubuntu@1.2.3.4 -Key C:\path\key.pem -Task remote-init      once
 #   deploy\refresh-remote.ps1 -Server ubuntu@1.2.3.4 -Key C:\path\key.pem                        every day
+#   deploy\refresh-remote.ps1 -Server ubuntu@1.2.3.4 -Key C:\path\key.pem -Task remote-history   once: earlier prices
 #   deploy\refresh-remote.ps1 -Server ubuntu@1.2.3.4 -Key C:\path\key.pem -Task chats            or feedback, or stats
-#   ... -Task feedback -Options --delete,12        extra options for those three tools
+#   ... -Task feedback -Options --delete,12        extra options for those three tools and remote-history
 param(
     [Parameter(Mandatory)][string]$Server,
     [string]$Key,
-    [ValidateSet("remote-init", "remote-refresh", "chats", "feedback", "stats")][string]$Task = "remote-refresh",
+    [ValidateSet("remote-init", "remote-refresh", "remote-history", "chats", "feedback", "stats")][string]$Task = "remote-refresh",
     [string[]]$Options = @()
 )
 $ErrorActionPreference = "Stop"
@@ -27,7 +28,7 @@ try {
     }
     if (-not $up) { throw "The SSH tunnel didn't open." }
     if ($Task -in "chats", "feedback", "stats") { & "$root\.venv\Scripts\python.exe" "$root\tools\$Task.py" --remote @Options }
-    else { & "$root\.venv\Scripts\python.exe" "$root\tools\site_db.py" $Task }
+    else { & "$root\.venv\Scripts\python.exe" "$root\tools\site_db.py" $Task @Options }
     if ($LASTEXITCODE) { throw "$Task failed." }
 } finally {
     Stop-Process -Id $tunnel.Id -Force -ErrorAction SilentlyContinue
